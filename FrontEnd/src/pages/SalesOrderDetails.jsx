@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Plus, Trash2, ArrowLeft, Loader2, Check, AlertCircle, CheckCircle2, X, Printer, Search } from 'lucide-react';
 import { colorApi } from '../api/colorApi';
+import API from '../api/axiosInstance';
 
 const SalesOrderDetails = () => {
   const { id } = useParams();
@@ -53,7 +54,7 @@ const SalesOrderDetails = () => {
   const loadOrderData = async () => {
     try {
       const [orderRes, colorRes, fgRes] = await Promise.all([
-        axios.get(`http://192.168.1.30:5005/api/sales-orders/${id}`),
+        API.get(`/sales-orders/${id}`),
         colorApi.getAllColors(),
         API.get('/finished-goods').catch(() => ({ data: [] }))
       ]);
@@ -126,7 +127,7 @@ const SalesOrderDetails = () => {
         unitPrice: Number(price)
       };
 
-      await axios.post(`http://192.168.1.30:5005/api/sales-orders/${id}/items`, newItemPayload);
+      await API.post(`/sales-orders/${id}/items`, newItemPayload);
       await loadOrderData(); 
       
       showNotification('success', 'Breakdown line added successfully!');
@@ -149,7 +150,7 @@ const SalesOrderDetails = () => {
     setActionLoading(true);
     try {
       const currentUsername = localStorage.getItem('username') || 'DILUM';
-      const response = await axios.put(`http://192.168.1.30:5005/api/sales-orders/${id}/status`, {
+      const response = await API.put(`/sales-orders/${id}/status`, {
         status: 'Pending Approval', 
         requestedBy: currentUsername
       });
@@ -177,7 +178,7 @@ const SalesOrderDetails = () => {
     setDeleteModal({ isOpen: false, itemId: null }); 
     
     try {
-      await axios.delete(`http://192.168.1.30:5005/api/sales-orders/${id}/items/${itemId}`);
+      await API.delete(`/sales-orders/${id}/items/${itemId}`);
       await loadOrderData();
       showNotification('success', 'Row item removed successfully.');
     } catch (err) {

@@ -132,7 +132,7 @@ const Costing = () => {
         createdBy: currentUsername
       };
 
-      const response = await axios.post('http://192.168.1.30:5005/api/costing/save', initialPayload);
+      const response = await API.post('/costing/save', initialPayload);
       if (response.data && response.data._id) setCostingId(response.data._id);
 
       setActiveStatus('Draft');
@@ -243,7 +243,7 @@ const Costing = () => {
         createdBy: currentUsername
       };
 
-      await axios.post('http://192.168.1.30:5005/api/costing/save', payload);
+      await API.post('/costing/save', payload);
       if (!isAutoDraft) alert(`Costing Sheet Matrix saved successfully as ${finalStatus}!`);
       resetViews();
     } catch (err) {

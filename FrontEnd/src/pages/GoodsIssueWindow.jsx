@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Loader2, ArrowLeft, X } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 const GoodsIssueWindow = () => {
   const { id } = useParams();
@@ -15,7 +16,7 @@ const GoodsIssueWindow = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const issueResponse = await axios.get(`http://192.168.1.30:5005/api/material-issues`);
+        const issueResponse = await API.get(`/material-issues`);
         const currentIssue = issueResponse.data.find(i => i._id === id);
         setIssueData(currentIssue);
         
@@ -23,7 +24,7 @@ const GoodsIssueWindow = () => {
           setSelectedWarehouse(currentIssue.warehouse._id || currentIssue.warehouse);
         }
 
-        const whResponse = await axios.get(`http://192.168.1.30:5005/api/warehouses`);
+        const whResponse = await API.get(`/warehouses`);
         setWarehouses(whResponse.data);
         
         setLoading(false);
@@ -38,7 +39,7 @@ const GoodsIssueWindow = () => {
   const handleConfirmAndClose = async () => {
     setSubmitting(true);
     try {
-      await axios.put(`http://192.168.1.30:5005/api/material-issues/${id}/finalize`, {
+      await API.put(`/material-issues/${id}/finalize`, {
         warehouse: selectedWarehouse
       });
       navigate('/material-issuing');

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check, X, Loader2, Bell, ShieldAlert } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const Notifications = () => {
   const [pendingApprovals, setPendingApprovals] = useState([]);
@@ -19,7 +20,7 @@ const Notifications = () => {
       
       // 🌟 ✅ බැකෙන්ඩ් API එකට නම 100%ක්ම කැපිටල් කරලා ආරක්ෂිතව යවනවා
       const targetUser = user || currentUsername;
-      const response = await axios.get(`http://192.168.1.30:5005/api/approvals/pending?username=${targetUser}`);
+      const response = await API.get(`/approvals/pending?username=${targetUser}`);
       
       setPendingApprovals(response.data || []);
       setLoading(false);
@@ -49,8 +50,7 @@ const Notifications = () => {
       setActionLoading(id);
       
       // ඩේටාබේස් එකට Approve/Reject ස්ටේටස් එක යැවීම
-      await axios.post(`http://192.168.1.30
-        :5000/api/approvals/${id}/action`, {
+      await API.post(`/approvals/${id}/action`, {
         status, 
         user: currentUsername
       });

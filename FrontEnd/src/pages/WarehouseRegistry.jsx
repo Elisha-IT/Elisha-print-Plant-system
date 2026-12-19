@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, Warehouse, MapPin, FileText, CheckCircle } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const WarehouseRegistry = () => {
   const [warehouses, setWarehouses] = useState([]);
@@ -33,7 +34,7 @@ const WarehouseRegistry = () => {
     e.preventDefault();
     try {
       setSubmitting(true);
-      await axios.post('http://192.168.1.30:5005/api/warehouses/register', form);
+      await API.post('/warehouses/register', form);
       alert("Warehouse Registered Successfully!");
       setIsModalOpen(false);
       setForm({ warehouseCode: '', warehouseName: '', location: '', remarks: '' });

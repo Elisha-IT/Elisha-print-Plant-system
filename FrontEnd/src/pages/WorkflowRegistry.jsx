@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Check, Loader2, ArrowLeft, GitBranch, ListFilter, X } from 'lucide-react'; // 🌟 ✅ මෙන්න මෙතනට 'X' අයිකන් එක නිවැරදිව එකතු කළා!
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const WorkflowRegistry = () => {
   const [workflows, setWorkflows] = useState([]);
@@ -73,7 +74,7 @@ const WorkflowRegistry = () => {
     }
     try {
       const payload = { code, description, permission, usersConfiguration: configUsers };
-      await axios.post('http://192.168.1.30:5005/api/workflows', payload);
+      await API.post('/workflows', payload);
       
       alert("Workflow registration template saved successfully!");
       
@@ -91,7 +92,7 @@ const WorkflowRegistry = () => {
   const handleDeleteWorkflow = async (wfId) => {
     if (!window.confirm("Are you sure you want to completely remove this workflow template?")) return;
     try {
-      await axios.delete(`http://192.168.1.30:5005/api/workflows/${wfId}`);
+      await API.delete(`/workflows/${wfId}`);
       loadData();
     } catch (err) {
       alert("Failed to delete workflow template.");

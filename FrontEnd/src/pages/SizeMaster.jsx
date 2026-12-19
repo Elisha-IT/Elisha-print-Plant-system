@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, Trash2, Edit3, X, Check, Scale } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const SizeMaster = () => {
   const [sizes, setSizes] = useState([]);
@@ -39,7 +40,7 @@ const SizeMaster = () => {
   const handleDelete = async (id) => {
     if (window.confirm("Are you sure you want to remove this size definition?")) {
       try {
-        await axios.delete(`http://192.168.1.30:5005/api/sizes/${id}`);
+        await API.delete(`/sizes/${id}`);
         fetchSizes();
       } catch (err) {
         alert("Failed to delete size matrix node.");
@@ -53,7 +54,7 @@ const SizeMaster = () => {
 
     try {
       setSubmitting(true);
-      await axios.post('http://192.168.1.30:5005/api/sizes/save', {
+      await API.post('/sizes/save', {
         sizeId,
         sizeCode: sizeCode.trim(),
         sizeDescription: sizeDescription.trim(),

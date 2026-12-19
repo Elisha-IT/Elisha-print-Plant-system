@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Loader2, Search, Plus, X, ClipboardList, Layers, FileText, Info, CheckCircle2, ArrowLeft, ShoppingCart } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 const ProductionOrders = () => {
   // Master lists
@@ -106,7 +107,7 @@ const ProductionOrders = () => {
         remarks
       };
 
-      await axios.post('http://192.168.1.30:5005/api/production-orders/create', payload);
+      await API.post('/production-orders/create', payload);
       setTargetDate('');
       setSelectedWorkflow('');
       setSelectedSalesOrder('');
@@ -129,9 +130,9 @@ const ProductionOrders = () => {
     
     try {
       setStatusUpdatingId(poId);
-      await axios.put(`http://192.168.1.30:5005/api/production-orders/${poId}`, { status: 'Completed' })
+      await API.put(`/production-orders/${poId}`, { status: 'Completed' })
         .catch(async () => {
-          return await axios.put(`http://192.168.1.30:5005/api/production-orders/update/${poId}`, { status: 'Completed' });
+          return await API.put(`/production-orders/update/${poId}`, { status: 'Completed' });
         });
 
       alert("Production Worksheet updated to Completed successfully!");
@@ -167,7 +168,7 @@ const ProductionOrders = () => {
       setBomLoadingId(poId);
       const costingId = orderObj.costing?._id || orderObj.costing;
       
-      const res = await axios.get(`http://192.168.1.30:5005/api/production-orders/costing-details/${costingId}`);
+      const res = await API.get(`/costing-details/${costingId}`);
       const costingData = res.data;
       const costingItems = costingData.items || costingData.materials || [];
 
@@ -222,7 +223,7 @@ const ProductionOrders = () => {
         };
       }));
 
-      await axios.put(`http://192.168.1.30:5005/api/production-orders/save-bom/${poId}`, { bomItems: calculatedShortageBOM });
+      await API.put(`/production-orders/save-bom/${poId}`, { bomItems: calculatedShortageBOM });
 
       setActiveBOMData(prev => ({ ...prev, [poId]: calculatedShortageBOM }));
       setSelectedOrder(prev => ({ ...prev, bomItems: calculatedShortageBOM }));
@@ -265,7 +266,7 @@ const ProductionOrders = () => {
         remarks: `Auto-generated from Production Order: ${selectedOrder.productionOrderNo}`
       };
 
-      await axios.post('http://192.168.1.30:5005/api/purchases/create', payload);
+      await API.post('/purchases/create', payload);
       alert("Purchase Order generated successfully! You can review and complete it in the Purchasing dashboard.");
     } catch (err) {
       console.error("❌ Failed to generate purchase order:", err);

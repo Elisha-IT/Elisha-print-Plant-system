@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, ClipboardCheck, Calendar, User, FileText, Truck, Warehouse, X, Check, Printer, ArrowLeft, Search } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const GRNRegister = () => {
   const [grnList, setGrnList] = useState([]);
@@ -166,7 +167,7 @@ const GRNRegister = () => {
         createdBy: currentUsername
       };
 
-      const res = await axios.post('http://192.168.1.30:5005/api/grn/save', initialPayload);
+      const res = await API.post('/grn/save', initialPayload);
       if (res.data && res.data._id) setGrnId(res.data._id);
 
       setActiveStatus('Draft');
@@ -270,7 +271,7 @@ const GRNRegister = () => {
         createdBy: currentUsername
       };
 
-      await axios.post('http://192.168.1.30:5005/api/grn/save', payload);
+      await API.post('/grn/save', payload);
       alert(`GRN Transaction successfully processed as ${targetStatus}!`);
       resetViews();
     } catch (err) {

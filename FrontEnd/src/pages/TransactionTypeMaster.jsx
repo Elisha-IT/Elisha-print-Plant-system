@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, Tag, CheckCircle } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const TransactionTypeMaster = () => {
   const [types, setTypes] = useState([]);
@@ -68,7 +69,7 @@ const TransactionTypeMaster = () => {
     e.preventDefault();
     try {
       setSubmitting(true);
-      await axios.post('http://192.168.1.30:5005/api/transaction-types', {
+      await API.post('/transaction-types', {
         code: form.typeCode,
         typeName: form.typeName,
         description: form.description,

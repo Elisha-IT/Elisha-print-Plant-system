@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, ShieldCheck, UserPlus, Users, CheckCircle2, Loader2 } from 'lucide-react';
-import axios from 'axios'; // 🌟 නිවැරදිව Axios Import කරන ලදී
+import API from '../api/axiosInstance';
 
 const UserRegistry = () => {
   const [usersList, setUsersList] = useState([]);
@@ -61,7 +61,7 @@ const UserRegistry = () => {
     e.preventDefault();
     if (!regUsername || !regPassword) return alert("Please fill all fields.");
     try {
-      await axios.post('http://192.168.1.30:5005/api/auth/register', {
+      await API.post('/auth/register', {
         username: regUsername,
         password: regPassword
       });
@@ -76,7 +76,7 @@ const UserRegistry = () => {
   const handleSavePermissions = async () => {
     if (!selectedUserId) return alert("Please select a user first.");
     try {
-      await axios.put(`http://192.168.1.30:5005/api/auth/users/${selectedUserId}/permissions`, {
+      await API.put(`/auth/users/${selectedUserId}/permissions`, {
         permissions: matrix
       });
       alert("Access control matrix updated successfully!");

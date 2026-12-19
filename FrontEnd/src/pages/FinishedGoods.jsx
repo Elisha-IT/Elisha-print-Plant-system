@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Plus, Search, Loader2, X, Shirt, Package } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 const FinishedGoods = () => {
   const [products, setProducts] = useState([]);
@@ -79,7 +80,7 @@ const FinishedGoods = () => {
         colors: selectedColors
       };
 
-      await axios.post('http://192.168.1.30:5005/api/finished-goods/create', payload);
+      await API.post('/finished-goods/create', payload);
       
       setForm({ itemCode: '', itemName: '', uom: '', size: '' });
       setSelectedColors([]);

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 // 🌟 ✅ FIXED: X icon එක මෙතනට නිවැරදිව Import කළා මචං!
 import { Plus, Search, Loader2, Package, X } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 // ==========================================
 // 🌟 1. ADD MATERIAL MODAL COMPONENT
@@ -71,7 +72,7 @@ const AddMaterialModal = ({ isOpen, onClose, onMaterialAdded }) => {
         colors: selectedColors,
         sizeId: selectedSize || null
       };
-      await axios.post('http://192.168.1.30:5005/api/materials', payload);
+      await API.post('/materials', payload);
       setItemCode('');
       setMaterialName('');
       setSelectedUom('');

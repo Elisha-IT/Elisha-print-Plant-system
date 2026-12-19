@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Plus, Search, Loader2, X, Mail, Phone, MapPin } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 const Customers = () => {
   const [customers, setCustomers] = useState([]);
@@ -11,7 +12,7 @@ const Customers = () => {
 
   const fetchCustomers = async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/customers');
+      const res = await API.get('/customers');
       setCustomers(res.data);
       setLoading(false);
     } catch (err) {
@@ -27,7 +28,7 @@ const Customers = () => {
   const handleSave = async (e) => {
     e.preventDefault();
     try {
-      await axios.post('http://localhost:5000/api/customers', form);
+      await API.post('/customers', form);
       setIsModalOpen(false);
       setForm({ customerName: '', email: '', phone: '', address: '' });
       fetchCustomers();

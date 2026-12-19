@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom'; // 🌟 Navigation සඳහා සම්බන්ධ කළා මචං
 import { Plus, Search, CheckCircle, AlertCircle, Loader2, X } from 'lucide-react'; // 🌟 X අයිකන් එක Modal එක close කරන්න එකතු කළා
+import API from '../api/axiosInstance';
 
 const MaterialIssuing = () => {
   const [issuesList, setIssuesList] = useState([]);
@@ -51,7 +52,7 @@ const MaterialIssuing = () => {
     if (!poId) { setPoBOMItems([]); return; }
     
     try {
-      const res = await axios.get(`http://192.168.1.30:5005/api/material-issues/production-order-bom/${poId}`);
+      const res = await API.get(`/material-issues/production-order-bom/${poId}`);
       setPoBOMItems(res.data); // BOM එක load වෙනවා
     } catch (err) { 
       console.error("BOM load failed", err); 
@@ -66,7 +67,7 @@ const MaterialIssuing = () => {
         productionOrderId: manualIssueForm.productionOrderId,
         items: poBOMItems 
       };
-      await axios.post('http://192.168.1.30:5005/api/material-issues/manual-issue', payload);
+      await API.post('/material-issues/manual-issue', payload);
       setIsManualModalOpen(false);
       setManualIssueForm({ salesOrderId: '', productionOrderId: '', issueDate: new Date().toISOString().split('T')[0], items: [] });
       setPoBOMItems([]);

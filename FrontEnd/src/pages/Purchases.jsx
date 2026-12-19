@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Loader2, Search, ShoppingCart, Eye, X, Save } from 'lucide-react';
+import API from '../api/axiosInstance';
 
 const Purchases = () => {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
@@ -63,10 +64,10 @@ const Purchases = () => {
       };
 
       // 1. Update Details and Status in Backend
-      const res = await axios.put(`http://192.168.1.30:5005/api/purchases/${selectedPO._id}/update`, payload);
+      const res = await API.put(`/purchases/${selectedPO._id}/update`, payload);
       
       // තවදුරටත් ස්ටේටස් එක වෙනස් කිරීමට වෙනම රූට් එකක් අවශ්‍ය නම් ඒකත් සමඟම පහත පරිදි යැවිය හැක
-      await axios.put(`http://192.168.1.30:5005/api/purchases/${selectedPO._id}/status`, { status: 'Completed' });
+      await API.put(`/purchases/${selectedPO._id}/status`, { status: 'Completed' });
 
       alert("Purchase Order successfully completed and saved!");
       
@@ -90,7 +91,7 @@ const Purchases = () => {
   const handleCancelOrder = async (poId) => {
     if (!window.confirm("Are you sure you want to cancel this order?")) return;
     try {
-      const res = await axios.put(`http://192.168.1.30:5005/api/purchases/${poId}/status`, { status: 'Cancelled' });
+      const res = await API.put(`/purchases/${poId}/status`, { status: 'Cancelled' });
       alert("Purchase order cancelled successfully!");
       setSelectedPO(res.data);
       fetchPurchaseOrders();
