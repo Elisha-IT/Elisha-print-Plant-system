@@ -18,7 +18,7 @@ const WarehouseRegistry = () => {
   const loadWarehouses = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('http://192.168.1.30:5005/api/warehouses');
+      const res = await API.get('/warehouses');
       setWarehouses(res.data || []);
       setLoading(false);
     } catch (err) {

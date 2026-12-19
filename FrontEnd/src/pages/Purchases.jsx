@@ -19,7 +19,7 @@ const Purchases = () => {
   const fetchPurchaseOrders = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('http://192.168.1.30:5005/api/purchases');
+      const res = await API.get('/purchases');
       setPurchaseOrders(res.data || []);
       setLoading(false);
     } catch (err) {

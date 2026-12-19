@@ -17,7 +17,7 @@ const SizeMaster = () => {
   const fetchSizes = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('http://192.168.1.30:5005/api/sizes');
+      const res = await API.get('/sizes');
       setSizes(res.data || []);
       setLoading(false);
     } catch (err) {

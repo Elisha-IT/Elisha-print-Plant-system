@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, ArrowLeft, Check, FileSpreadsheet, Calendar, Folder, GitBranch, X, Printer } from 'lucide-react';
 import axios from 'axios';
+import API from '../api/axiosInstance';
 
 const Costing = () => {
   // Main Lists States
@@ -43,12 +44,12 @@ const Costing = () => {
     try {
       setLoading(true);
       const [costingRes, soRes, wfRes, matRes, supRes, colRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/costing').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/sales-orders').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/workflows').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/materials').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/suppliers').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/colors').catch(() => ({ data: [] })) 
+        API.get('/costing').catch(() => ({ data: [] })),
+        API.get('/sales-orders').catch(() => ({ data: [] })),
+        API.get('/workflows').catch(() => ({ data: [] })),
+        API.get('/materials').catch(() => ({ data: [] })),
+        API.get('/suppliers').catch(() => ({ data: [] })),
+        API.get('/colors').catch(() => ({ data: [] })) 
       ]);
 
       setCostingList(costingRes.data || []);

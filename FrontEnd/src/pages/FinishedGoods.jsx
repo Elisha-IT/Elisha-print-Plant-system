@@ -25,10 +25,10 @@ const FinishedGoods = () => {
     try {
       setLoading(true);
       const [productsRes, uomsRes, sizesRes, colorsRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/finished-goods').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/uoms').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/sizes').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/colors').catch(() => ({ data: [] }))
+        API.get('/finished-goods').catch(() => ({ data: [] })),
+        API.get('/uoms').catch(() => ({ data: [] })),
+        API.get('/sizes').catch(() => ({ data: [] })),
+        API.get('/colors').catch(() => ({ data: [] }))
       ]);
 
       setProducts(productsRes.data || []);

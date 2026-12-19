@@ -37,10 +37,10 @@ const ProductionOrders = () => {
   const fetchData = async () => {
     try {
       const [poRes, soRes, costingRes, wfRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/production-orders'),
-        axios.get('http://192.168.1.30:5005/api/sales-orders'),
-        axios.get('http://192.168.1.30:5005/api/costing'),
-        axios.get('http://192.168.1.30:5005/api/workflows')
+        API.get('/production-orders'),
+        API.get('/sales-orders'),
+        API.get('/costing'),
+        API.get('/workflows')
       ]);
       setOrders(poRes.data || []);
       setSalesOrders(soRes.data || []);
@@ -197,7 +197,7 @@ const ProductionOrders = () => {
         
         const totalRequired = totalGarmentQty * consumption * (1 + (wastage / 100));
 
-        const stockRes = await axios.get('http://192.168.1.30:5005/api/stocks').catch(() => ({ data: [] }));
+        const stockRes = await API.get('/stocks').catch(() => ({ data: [] }));
         const currentStockObj = stockRes.data.find(s => {
           const sMatId = s.material && typeof s.material === 'object' ? s.material._id : s.material;
           const sColId = s.color && typeof s.color === 'object' ? s.color._id : s.color;

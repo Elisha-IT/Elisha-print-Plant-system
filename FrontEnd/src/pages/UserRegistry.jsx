@@ -24,7 +24,7 @@ const UserRegistry = () => {
   const loadUsers = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('http://192.168.1.30:5005/api/auth/users');
+      const res = await API.get('/auth/users');
       setUsersList(res.data || []);
       setLoading(false);
     } catch (err) {

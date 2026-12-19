@@ -41,15 +41,15 @@ const GRNRegister = () => {
     try {
       setLoading(true);
       const [grnRes, supRes, matRes, fgRes, whRes, colRes, txRes, poRes, issRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/grn').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/suppliers').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/materials').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/finished-goods').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/warehouses').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/colors').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/transaction-types').catch(() => ({ data: [] })), 
-        axios.get('http://192.168.1.30:5005/api/grn/approved-pos').catch(() => ({ data: [] })),   
-        axios.get('http://192.168.1.30:5005/api/grn/issuing-records').catch(() => ({ data: [] })) 
+        API.get('/grn').catch(() => ({ data: [] })),
+        API.get('/suppliers').catch(() => ({ data: [] })),
+        API.get('/materials').catch(() => ({ data: [] })),
+        API.get('/finished-goods').catch(() => ({ data: [] })),
+        API.get('/warehouses').catch(() => ({ data: [] })),
+        API.get('/colors').catch(() => ({ data: [] })),
+        API.get('/transaction-types').catch(() => ({ data: [] })), 
+        API.get('/grn/approved-pos').catch(() => ({ data: [] })),   
+        API.get('/grn/issuing-records').catch(() => ({ data: [] })) 
       ]);
 
       const combined = [

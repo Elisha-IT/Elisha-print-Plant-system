@@ -25,8 +25,8 @@ const WorkflowRegistry = () => {
     try {
       setLoading(true);
       const [wfRes, userRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/workflows'),
-        axios.get('http://192.168.1.30:5005/api/auth/users').catch(() => ({ data: [] }))
+        API.get('/workflows'),
+        API.get('/auth/users').catch(() => ({ data: [] }))
       ]);
 
       setWorkflows(wfRes.data || []);

@@ -16,8 +16,8 @@ const StockOverview = () => {
     try {
       setLoading(true);
       const [stockRes, whRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/stocks').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/warehouses').catch(() => ({ data: [] }))
+        API.get('/stocks').catch(() => ({ data: [] })),
+        API.get('/warehouses').catch(() => ({ data: [] }))
       ]);
       setStocks(stockRes.data || []);
       setWarehouses(whRes.data || []);

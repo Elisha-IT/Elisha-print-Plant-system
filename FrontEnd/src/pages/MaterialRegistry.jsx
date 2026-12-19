@@ -28,9 +28,9 @@ const AddMaterialModal = ({ isOpen, onClose, onMaterialAdded }) => {
       try {
         setLoadingSizes(true);
         const [uomRes, colorRes, sizeRes] = await Promise.all([
-          axios.get('http://192.168.1.30:5005/api/uoms').catch(() => ({ data: [] })),
-          axios.get('http://192.168.1.30:5005/api/colors').catch(() => ({ data: [] })),
-          axios.get('http://192.168.1.30:5005/api/sizes').catch(() => ({ data: [] }))
+          API.get('/uoms').catch(() => ({ data: [] })),
+          API.get('/colors').catch(() => ({ data: [] })),
+          API.get('/sizes').catch(() => ({ data: [] }))
         ]);
         setUoms(uomRes.data || []);
         setColors(colorRes.data || []);
@@ -176,7 +176,7 @@ const MaterialRegistry = () => {
 
   const fetchMaterials = async () => {
     try {
-      const response = await axios.get('http://192.168.1.30:5005/api/materials');
+      const response = await API.get('/materials');
       setMaterials(response.data || []);
       setLoading(false);
     } catch (err) {

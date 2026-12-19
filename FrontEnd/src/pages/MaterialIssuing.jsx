@@ -25,8 +25,8 @@ const MaterialIssuing = () => {
   const fetchIssues = async () => {
     try {
       const [response, poRes] = await Promise.all([
-        axios.get('http://192.168.1.30:5005/api/material-issues'),
-        axios.get('http://192.168.1.30:5005/api/production-orders') // 🌟 Form එකේ Dropdown එකට PO ටික Load කරගැනීමට
+        API.get('/material-issues'),
+        API.get('/production-orders') // 🌟 Form එකේ Dropdown එකට PO ටික Load කරගැනීමට
       ]);
       setIssuesList(response.data);
       setProductionOrders(poRes.data);

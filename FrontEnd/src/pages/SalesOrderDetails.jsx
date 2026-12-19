@@ -55,7 +55,7 @@ const SalesOrderDetails = () => {
       const [orderRes, colorRes, fgRes] = await Promise.all([
         axios.get(`http://192.168.1.30:5005/api/sales-orders/${id}`),
         colorApi.getAllColors(),
-        axios.get('http://192.168.1.30:5005/api/finished-goods').catch(() => ({ data: [] }))
+        API.get('/finished-goods').catch(() => ({ data: [] }))
       ]);
       
       setOrder(orderRes.data);

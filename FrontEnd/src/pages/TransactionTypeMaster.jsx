@@ -23,7 +23,7 @@ const TransactionTypeMaster = () => {
   const fetchTypes = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('http://192.168.1.30:5005/api/transaction-types');
+      const res = await API.get('/transaction-types');
       setTypes(res.data.data || res.data || []);
     } catch (err) {
       console.error(err);

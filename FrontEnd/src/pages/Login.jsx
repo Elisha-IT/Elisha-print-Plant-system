@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import { User, Lock, Eye, EyeOff, Loader2, AlertCircle, Settings } from 'lucide-react';
+import API from '../api/axiosInstance';
+
 
 const Login = () => {
   const navigate = useNavigate();
@@ -22,7 +23,7 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await axios.post('http://192.168.1.30:5005/api/auth/login', {
+      const response = await API.post('/auth/login', {
         username,
         password
       });

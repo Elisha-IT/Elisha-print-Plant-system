@@ -35,9 +35,9 @@ const SalesOrders = () => {
       setLoading(true);
       const [orderResponse, workflowResponse, customerResponse, warehouseResponse] = await Promise.all([
         salesOrderApi.getAllOrders(),
-        axios.get('http://192.168.1.30:5005/api/workflows').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/customers').catch(() => ({ data: [] })),
-        axios.get('http://192.168.1.30:5005/api/warehouses').catch(() => ({ data: [] }))
+        API.get('/workflows').catch(() => ({ data: [] })),
+        API.get('/customers').catch(() => ({ data: [] })),
+        API.get('/warehouses').catch(() => ({ data: [] }))
       ]);
       
       setOrders(orderResponse.data);
