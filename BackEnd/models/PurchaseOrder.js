@@ -5,7 +5,11 @@ const purchaseOrderSchema = new mongoose.Schema({
   supplierName: { type: String, default: 'General Supplier' },
   orderDate: { type: Date, default: Date.now },
   expectedDeliveryDate: { type: Date },
-  status: { type: String, enum: ['Pending', 'Approved', 'Received', 'Cancelled'], default: 'Pending' },
+  status: {
+  type: String,
+  enum: ['Draft', 'Pending', 'Ordered', 'Completed', 'Cancelled'],
+  default: 'Draft',
+},
   items: [
     {
       material: { type: mongoose.Schema.Types.ObjectId, ref: 'FinishedGood' },

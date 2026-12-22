@@ -20,6 +20,7 @@ import StockOverview from './pages/StockOverview';
 import SizeMaster from './pages/SizeMaster'; 
 import GoodsIssueWindow from './pages/GoodsIssueWindow'; 
 import MaterialRegistry from './pages/MaterialRegistry'; 
+import PrintPlanning from './pages/PrintPlanning';
 
 // 🌟 Transaction Type Master පේජ් එක සම්බන්ධ කිරීම (අලුතින් එක් කළා)
 import TransactionTypeMaster from './pages/TransactionTypeMaster'; 
@@ -82,6 +83,7 @@ function App() {
     if (path.startsWith('/color-master')) return 'Color Master';
     if (path.startsWith('/uom-master')) return 'UOM Master';
     if (path.startsWith('/size-master')) return 'Size Master'; 
+    if (path.startsWith('/print-planning')) return 'Print Planning';
     return 'Dashboard';
   };
 
@@ -160,6 +162,8 @@ function App() {
               <Route path="/material-issuing/view/:id" element={hasRouteAccess('materialIssuing') ? <GoodsIssueWindow /> : <Navigate to="/dashboard" replace />} />
 
               <Route path="/production-orders" element={hasRouteAccess('materialIssuing') ? <ProductionOrders /> : <Navigate to="/dashboard" replace />} />
+
+              <Route path="/print-planning" element={hasRouteAccess('materialIssuing') ? <PrintPlanning /> : <Navigate to="/dashboard" replace />}/>
 
               <Route path="/grn-history" element={hasRouteAccess('grnHistory') ? <GRNRegister /> : <Navigate to="/dashboard" replace />} />
               

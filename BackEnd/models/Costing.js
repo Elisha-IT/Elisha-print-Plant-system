@@ -17,8 +17,19 @@ const CostingSchema = new mongoose.Schema({
   // 🌟 Populate ලෙඩ නැතුව සේව් වෙන්න සරලව String (Ref ID) විදිහට ගත්තා
   salesOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'SalesOrder', required: true },
   workflowTemplate: { type: mongoose.Schema.Types.ObjectId, ref: 'Workflow', required: true },
-  items: [CostingItemSchema],
-  
+ items: [
+  {
+    material: { type: mongoose.Schema.Types.ObjectId, ref: 'Material' },
+    color: { type: mongoose.Schema.Types.ObjectId, ref: 'Color', default: null },
+    supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', default: null },
+    uom: { type: String, default: 'Pcs' },
+    consumption: { type: Number, default: 0 },
+    wastagePercentage: { type: Number, default: 0 },
+    unitCost: { type: Number, default: 0 },
+    totalCost: { type: Number, default: 0 },
+    totalWithWastage: { type: Number, default: 0 },
+  },
+],
   totalMaterialCost: { type: Number, default: 0 },
   cmCost: { type: Number, default: 0 }, 
   overheadCost: { type: Number, default: 0 },

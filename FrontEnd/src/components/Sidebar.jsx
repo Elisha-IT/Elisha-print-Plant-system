@@ -7,7 +7,8 @@ import {
   UserCheck, 
   Shirt,
   ShoppingCart,
-  Tag 
+  Tag,
+  Calendar 
 } from 'lucide-react';
 
 const Sidebar = () => {
@@ -34,9 +35,10 @@ const Sidebar = () => {
     { icon: <DollarSign size={20} />, label: 'Costing', path: '/costing', permissionKey: 'costing' },
     { icon: <ClipboardList size={20} />, label: 'Production Orders', path: '/production-orders', permissionKey: 'materialIssuing' },
     { icon: <ShoppingCart size={20} />, label: 'Purchasing', path: '/purchases', permissionKey: 'materialIssuing' },
-    { icon: <Truck size={20} />, label: 'Material Issuing', path: '/material-issuing', permissionKey: 'materialIssuing' },
     { icon: <FileClock size={20} />, label: 'GRN History', path: '/grn-history', permissionKey: 'grnHistory' },
     { icon: <Warehouse size={20} />, label: 'Live Stock Ledger', path: '/stock-overview', permissionKey: 'stockOverview' },
+    { icon: <Truck size={20} />, label: 'Material Issuing', path: '/material-issuing', permissionKey: 'materialIssuing' },
+    { icon: <Calendar size={20} />, label: 'Print Planning', path: '/print-planning', permissionKey: 'materialIssuing' },
   ];
 
   const handleLogout = () => {

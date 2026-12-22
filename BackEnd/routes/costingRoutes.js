@@ -17,6 +17,30 @@ router.get('/', async (req, res) => {
   }
 });
 
+router.get('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid Costing ID' });
+    }
+
+    const costing = await Costing.findById(id)
+      .populate('salesOrder')
+      .populate('workflowTemplate')
+      .populate({ path: 'items.material', strictPopulate: false })
+      .populate({ path: 'items.color', strictPopulate: false })
+      .populate({ path: 'items.supplier', strictPopulate: false });
+
+    if (!costing) {
+      return res.status(404).json({ message: 'Costing record not found' });
+    }
+
+    res.json(costing);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // 2. SAVE OR UPDATE COSTING MATRIX
 router.post('/save', async (req, res) => {
   const { 

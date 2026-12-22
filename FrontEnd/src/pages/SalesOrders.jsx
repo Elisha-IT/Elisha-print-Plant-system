@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Loader2, X, Calendar, User, Hash, FileText, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { salesOrderApi } from '../api/salesOrderApi';
-import axios from 'axios'; 
+import API from '../api/axiosInstance';
+
 
 const SalesOrders = () => {
   const [orders, setOrders] = useState([]);

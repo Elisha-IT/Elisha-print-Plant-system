@@ -74,7 +74,7 @@ const Login = () => {
             <div className="relative z-10 flex items-center gap-4 p-5 bg-slate-900/40 backdrop-blur-md rounded-2xl border border-emerald-500/30 shadow-2xl">
               <Settings className="text-emerald-400 animate-spin" size={36} style={{ animationDuration: '8s' }} />
               <div className="text-left">
-                <div className="text-white font-bold text-sm tracking-wide">Garment Automation Live</div>
+                <div className="text-white font-bold text-sm tracking-wide">Embellishment Automation Live</div>
                 <div className="text-emerald-400 text-xs font-mono">BOM • Production • GRN • Stock</div>
               </div>
               <Settings className="text-emerald-500 animate-spin" size={24} style={{ animationDirection: 'reverse', animationDuration: '6s' }} />

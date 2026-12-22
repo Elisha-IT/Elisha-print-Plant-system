@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
 import { Loader2, Search, Plus, X, ClipboardList, Layers, FileText, Info, CheckCircle2, ArrowLeft, ShoppingCart } from 'lucide-react';
 import API from '../api/axiosInstance';
 
@@ -168,7 +167,7 @@ const ProductionOrders = () => {
       setBomLoadingId(poId);
       const costingId = orderObj.costing?._id || orderObj.costing;
       
-      const res = await API.get(`/costing-details/${costingId}`);
+      const res = await API.get(`/costing/${costingId}`);
       const costingData = res.data;
       const costingItems = costingData.items || costingData.materials || [];
 

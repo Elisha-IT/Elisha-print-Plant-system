@@ -4,6 +4,7 @@ const cors = require('cors');
 const bcrypt = require('bcryptjs'); 
 const User = require('./models/User');
 const customerRoutes = require('./routes/customerRoutes');
+const salesInvoiceRoutes = require('./routes/salesInvoiceRoutes');
 require('dotenv').config();
 
 const app = express();
@@ -73,6 +74,8 @@ app.use('/api/approvals', require('./routes/approvalRoutes'));
 app.use('/api/costing', require('./routes/costingRoutes'));
 app.use('/api/sizes', require('./routes/sizeRoutes'));
 app.use('/api/customers', customerRoutes);
+app.use('/api/print-planning', require('./routes/printPlanningRoutes'));
+app.use('/api/sales-invoices', salesInvoiceRoutes);
 
 // Stock Overview API එක
 app.use('/api/stocks', require('./routes/stockRoutes'));
