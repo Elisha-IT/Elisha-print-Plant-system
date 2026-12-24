@@ -1,49 +1,57 @@
 const express = require("express");
 const router = express.Router();
+const mongoose = require("mongoose");
 const GRN = require("../models/GRN");
 const Material = require("../models/Material");
-const FinishedGood = require("../models/FinishedGood"); // 🌟 Finished Goods මොඩලය සම්බන්ධ කළා
+const FinishedGood = require("../models/FinishedGood");
 const Stock = require("../models/Stock");
-const TransactionType = require("../models/TransactionType"); // 🌟 Transaction Type මොඩලය සම්බන්ධ කළා
+const TransactionType = require("../models/TransactionType");
+const Approval = require("../models/Approval");
 
-// 🌟 ආරක්ෂිතව PurchaseOrder සහ MaterialIssuing ඉම්පෝර්ට් කිරීම (ෆයිල් නම වෙනස් වුවත් ක්‍රෑෂ් වීම වළක්වයි)
-let PurchaseOrder, MaterialIssuing;
+let PurchaseOrder, MaterialIssue, SalesInvoice;
 try {
   PurchaseOrder = require("../models/PurchaseOrder");
 } catch (e) {
   try {
-    PurchaseOrder = require("../models/PO"); // විකල්ප නමක් විය හැකිනම්
+    PurchaseOrder = require("../models/PO");
   } catch (innerE) {
     PurchaseOrder = null;
   }
 }
-
 try {
-  MaterialIssuing = require("../models/MaterialIssuing");
+  MaterialIssue = require("../models/MaterialIssue");
 } catch (e) {
-  MaterialIssuing = null;
+  MaterialIssue = null;
+}
+try {
+  SalesInvoice = require("../models/SalesInvoice");
+} catch (e) {
+  SalesInvoice = null;
 }
 
-const mongoose = require("mongoose");
-
-// 1. GET ALL GRN RECORDS (Dynamic Store Location, Color & Transaction Type Populator)
+// 1. GET ALL GRN RECORDS
 router.get("/", async (req, res) => {
   try {
     const grnList = await GRN.find()
       .populate("supplier", "supplierName")
-      .populate("grnType", "typeName typeCode sourceType") // 🌟 Transaction Type එක Populating
-      .populate("purchaseOrder") // 🌟 PO Ref එක Populate කිරීම
-      .populate("materialIssuing") // 🌟 Issuing Ref එක Populate කිරීම
+      .populate(
+        "grnType",
+        "typeName code typeCode sourceType requiresInvoice requiresIssuing requiresPO requiresGRN",
+      )
+      .populate("purchaseOrder")
+      .populate("materialIssuing")
+      .populate("salesInvoice", "invoiceNo customerName invoiceDate")
       .populate(
         "items.material",
         "materialName materialCode itemName itemCode colors uom",
       )
       .populate("items.color", "colorName colorCode name nameS code")
       .populate("items.storeLocation", "warehouseName warehouseCode")
+      .populate("workflowTemplate")
       .sort({ createdAt: -1 });
     res.json(grnList || []);
   } catch (err) {
-    console.error("❌ GRN GET Error Details:", err.message);
+    console.error("GRN GET Error:", err.message);
     try {
       const fallbackList = await GRN.find().sort({ createdAt: -1 });
       return res.json(fallbackList || []);
@@ -53,19 +61,18 @@ router.get("/", async (req, res) => {
   }
 });
 
+// 1.1 DELETE DRAFT GRN ONLY
 router.delete("/:id", async (req, res) => {
   try {
     const grn = await GRN.findById(req.params.id);
     if (!grn) {
       return res.status(404).json({ message: "GRN record not found." });
     }
-
     if (grn.status === "Completed") {
       return res
         .status(400)
         .json({ message: "Completed GRN cannot be deleted." });
     }
-
     await GRN.findByIdAndDelete(req.params.id);
     res.json({ message: "Draft GRN deleted successfully." });
   } catch (err) {
@@ -73,77 +80,74 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
-// 🌟 1.1 GET ALL ITEMS (Raw Materials + Finished Goods for GRN Search Dropdown)
-router.get("/all-items-search", async (req, res) => {
-  try {
-    const rawMaterials = await Material.find().populate("uom colors");
-    const finishedGoods = await FinishedGood.find().populate("uom colors");
-
-    const combinedItems = [
-      ...rawMaterials.map((m) => ({
-        _id: m._id,
-        itemCode: m.materialCode || m.itemCode || "MAT",
-        itemName: m.materialName || m.itemName || "Material",
-        uom: m.uom,
-        colors: m.colors || [],
-        itemType: "Raw Material",
-      })),
-      ...finishedGoods.map((f) => ({
-        _id: f._id,
-        itemCode: f.itemCode || f.code || "FG",
-        itemName: f.itemName || f.name || "Finished Good",
-        uom: f.uom,
-        colors: f.colors || [],
-        itemType: "Finished Good",
-      })),
-    ];
-
-    res.json(combinedItems);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// 🌟 1.2 GET APPROVED PURCHASE ORDERS FOR GRN LINKING (Fixed & Fallback Enabled)
+// 1.2 GET APPROVED PURCHASE ORDERS
 router.get("/approved-pos", async (req, res) => {
   try {
-    let POModel = PurchaseOrder;
-    if (!POModel) {
-      try {
-        POModel = require("../models/PurchaseOrder");
-      } catch (e) {
-        POModel = null;
-      }
-    }
-
-    if (!POModel) {
-      console.warn(
-        "⚠️ PurchaseOrder model could not be resolved. Returning empty array.",
-      );
-      return res.json([]);
-    }
-
-    // සියලුම POs ලබා දීම (ඩ්‍රොප්ඩවුන් එකට නිවැරදිව ලෝඩ් වීමට සලස්වා ඇත)
-    const pos = await POModel.find({}).sort({ createdAt: -1 });
+    if (!PurchaseOrder) return res.json([]);
+    const pos = await PurchaseOrder.find({}).sort({ createdAt: -1 });
     res.json(pos || []);
   } catch (err) {
-    console.error("❌ PO Fetch Error:", err.message);
     res.status(500).json({ message: err.message });
   }
 });
 
-// 🌟 1.3 GET MATERIAL ISSUING RECORDS FOR RETURN GRN
+// 1.3 GET FINALIZED MATERIAL ISSUING RECORDS (FOR GI RETURN)
 router.get("/issuing-records", async (req, res) => {
   try {
-    if (!MaterialIssuing) return res.json([]);
-    const issuings = await MaterialIssuing.find().populate("warehouse");
+    if (!MaterialIssue) return res.json([]);
+    const issuings = await MaterialIssue.find({ status: "FULLY_ISSUED" })
+      .populate("material", "materialName materialCode uom")
+      .populate("color", "colorName name code")
+      .populate("warehouse", "warehouseName warehouseCode")
+      .sort({ createdAt: -1 });
     res.json(issuings || []);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 });
 
-// 2. SAVE OR UPDATE GRN (ជាមួយ Draft සහ Completed තත්ත්වයන් ආරක්ෂා කරන ලද ලොජික් එක)
+// 1.4 GET COMPLETED SALES INVOICES (FOR SI RETURN)
+router.get("/completed-invoices", async (req, res) => {
+  try {
+    if (!SalesInvoice) return res.json([]);
+    const invs = await SalesInvoice.find({ status: "Completed" })
+      .populate("warehouse", "warehouseName warehouseCode")
+      .populate("items.finishedGood", "itemName itemCode uom")
+      .populate("items.color", "colorName name code")
+      .sort({ createdAt: -1 });
+    res.json(invs || []);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Helper: Deduct or Add Stock when Completed
+const applyStockForCompletedGrn = async (formattedItems) => {
+  for (let item of formattedItems) {
+    if (item.material && item.storeLocation) {
+      await Material.findByIdAndUpdate(item.material, {
+        $inc: { stockBalance: Number(item.receivedQty || 0) },
+      }).catch(() => {});
+
+      await FinishedGood.findByIdAndUpdate(item.material, {
+        $inc: { stockBalance: Number(item.receivedQty || 0) },
+      }).catch(() => {});
+
+      await Stock.findOneAndUpdate(
+        {
+          material: item.material,
+          color: item.color,
+          warehouse: item.storeLocation,
+          unitPrice: Number(item.unitPrice || 0),
+        },
+        { $inc: { qty: Number(item.receivedQty || 0) } },
+        { upsert: true, new: true },
+      );
+    }
+  }
+};
+
+// 2. SAVE / UPDATE / SUBMIT GRN
 router.post("/save", async (req, res) => {
   const {
     grnId,
@@ -151,6 +155,7 @@ router.post("/save", async (req, res) => {
     grnType,
     purchaseOrder,
     materialIssuing,
+    salesInvoice,
     supplier,
     invoiceNo,
     vehicleNo,
@@ -160,12 +165,17 @@ router.post("/save", async (req, res) => {
     createdBy,
     status,
     globalWarehouse,
+    workflowTemplate,
   } = req.body;
+
+  const workflowTemplateId = mongoose.Types.ObjectId.isValid(workflowTemplate)
+    ? new mongoose.Types.ObjectId(workflowTemplate)
+    : null;
 
   try {
     let grnDoc = null;
+    const wasAlreadyCompleted = false;
 
-    // 🌟 ඩ්‍රාෆ්ට් වලදී බ්‍රේක් නොවී සේව් වීමට සහ අයිටම් එක නිවැරදිව මැප් කිරීමට
     const formattedItems = items
       ? items
           .map((item) => ({
@@ -205,6 +215,9 @@ router.post("/save", async (req, res) => {
     const issuingId = mongoose.Types.ObjectId.isValid(materialIssuing)
       ? new mongoose.Types.ObjectId(materialIssuing)
       : null;
+    const salesInvoiceId = mongoose.Types.ObjectId.isValid(salesInvoice)
+      ? new mongoose.Types.ObjectId(salesInvoice)
+      : null;
     const supplierId = mongoose.Types.ObjectId.isValid(supplier)
       ? new mongoose.Types.ObjectId(supplier)
       : null;
@@ -215,38 +228,53 @@ router.post("/save", async (req, res) => {
         .json({ message: "Transaction Type is required for GRN." });
     }
 
-    // 🌟 Completed කරනවා නම් පමණක් Color සහ Store Location අත්‍යවශ්‍ය වන බව තහවුරු කිරීම
-    if (status === "Completed") {
+    if (status === "Pending Approval" || status === "Completed") {
+      if (formattedItems.length === 0) {
+        return res
+          .status(400)
+          .json({ message: "At least one item is required." });
+      }
       for (let item of formattedItems) {
         if (!item.color || !item.storeLocation) {
-          return res
-            .status(400)
-            .json({
-              message:
-                "Color shade and Store location are required before completing GRN.",
-            });
+          return res.status(400).json({
+            message:
+              "Color shade and Store location are required before submitting/completing GRN.",
+          });
         }
       }
     }
 
+    let previousStatus = null;
     if (grnId && mongoose.Types.ObjectId.isValid(grnId)) {
-      grnDoc = await GRN.findByIdAndUpdate(
-        grnId,
-        {
-          grnDate,
-          grnType: grnTypeId,
-          purchaseOrder: poId,
-          materialIssuing: issuingId,
-          supplier: supplierId,
-          invoiceNo,
-          vehicleNo,
-          items: formattedItems,
-          grandTotal: Number(grandTotal || 0),
-          remarks,
-          status: status,
-        },
-        { new: true, runValidators: true },
-      );
+      const existing = await GRN.findById(grnId);
+      if (existing) {
+        if (existing.status === "Completed") {
+          return res.status(400).json({
+            message: "Completed GRN is locked and cannot be modified.",
+          });
+        }
+        previousStatus = existing.status;
+
+        grnDoc = await GRN.findByIdAndUpdate(
+          grnId,
+          {
+            grnDate,
+            grnType: grnTypeId,
+            purchaseOrder: poId,
+            materialIssuing: issuingId,
+            salesInvoice: salesInvoiceId,
+            supplier: supplierId,
+            invoiceNo,
+            vehicleNo,
+            items: formattedItems,
+            grandTotal: Number(grandTotal || 0),
+            remarks,
+            status: status || "Draft",
+            workflowTemplate: workflowTemplateId,
+          },
+          { new: true, runValidators: true },
+        );
+      }
     }
 
     if (!grnDoc) {
@@ -264,6 +292,7 @@ router.post("/save", async (req, res) => {
         grnType: grnTypeId,
         purchaseOrder: poId,
         materialIssuing: issuingId,
+        salesInvoice: salesInvoiceId,
         supplier: supplierId,
         invoiceNo: invoiceNo || "N/A",
         vehicleNo,
@@ -272,42 +301,92 @@ router.post("/save", async (req, res) => {
         remarks,
         status: status || "Draft",
         createdBy: createdBy || "SYSTEM",
+        workflowTemplate: workflowTemplateId,
       });
       await grnDoc.save();
     }
-
-    // 🌟 Completed නම් පමණක් Stock සහ Inventory Update වීම
-    if (status === "Completed" && formattedItems.length > 0) {
-      for (let item of formattedItems) {
-        if (item.material && item.storeLocation) {
-          await Material.findByIdAndUpdate(item.material, {
-            $inc: { stockBalance: Number(item.receivedQty || 0) },
-          }).catch(() => {});
-
-          await FinishedGood.findByIdAndUpdate(item.material, {
-            $inc: { stockBalance: Number(item.receivedQty || 0) },
-          }).catch(() => {});
-
-          await Stock.findOneAndUpdate(
-            {
-              material: item.material,
-              color: item.color,
-              warehouse: item.storeLocation,
-              unitPrice: Number(item.unitPrice || 0),
-            },
-            {
-              $inc: { qty: Number(item.receivedQty || 0) },
-            },
-            { upsert: true, new: true },
-          );
-        }
+    if (
+      status === "Pending Approval" &&
+      previousStatus !== "Pending Approval"
+    ) {
+      let approverName = "ADMIN";
+      if (workflowTemplateId) {
+        const wf = await mongoose
+          .model("Workflow")
+          .findById(workflowTemplateId)
+          .lean()
+          .catch(() => null);
+        // Workflow එකේ first approver / username එක තියෙනවා නම් ගන්නවා
+        approverName =
+          wf?.steps?.[0]?.approver ||
+          wf?.steps?.[0]?.username ||
+          wf?.approver ||
+          "ADMIN";
       }
+
+      await Approval.create({
+        documentType: "GRN",
+        docId: grnDoc._id, // ✅ models/Approval.js එකේ exact field name එක
+        docNo: grnDoc.grnNo,
+        requestedBy: createdBy || "ADMIN",
+        approver: approverName,
+        date: grnDoc.grnDate,
+        summary: `GRN / Return (${grnDoc.invoiceNo || "N/A"}) - Total: LKR ${Number(grnDoc.grandTotal || 0).toLocaleString()}`,
+        status: "PENDING",
+      });
+    }
+
+    if (
+      status === "Completed" &&
+      previousStatus !== "Completed" &&
+      !wasAlreadyCompleted
+    ) {
+      await applyStockForCompletedGrn(formattedItems);
     }
 
     return res.status(200).json(grnDoc);
   } catch (err) {
-    console.error("❌ Detailed GRN Save Error:", err);
+    console.error("GRN Save Error:", err);
     return res.status(400).json({ message: err.message });
+  }
+});
+
+// 3. APPROVE OR REJECT PENDING GRN
+router.put("/:id/approval", async (req, res) => {
+  const { action, approvedBy } = req.body; // 'approve' | 'reject'
+  try {
+    const grn = await GRN.findById(req.params.id);
+    if (!grn) {
+      return res.status(404).json({ message: "GRN record not found." });
+    }
+    if (grn.status !== "Pending Approval") {
+      return res
+        .status(400)
+        .json({
+          message: "Only Pending Approval GRNs can be approved or rejected.",
+        });
+    }
+
+    if (action === "approve") {
+      grn.status = "Completed";
+      grn.approvedBy = approvedBy || "ADMIN";
+      grn.approvedAt = new Date();
+      await grn.save();
+
+      await applyStockForCompletedGrn(grn.items || []);
+      return res.json({
+        message: "GRN approved and stock updated.",
+        data: grn,
+      });
+    } else if (action === "reject") {
+      grn.status = "Draft";
+      await grn.save();
+      return res.json({ message: "GRN returned to Draft.", data: grn });
+    }
+
+    return res.status(400).json({ message: "Invalid approval action." });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
   }
 });
 

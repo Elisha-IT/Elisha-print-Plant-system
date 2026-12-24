@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   Search,
   Warehouse,
@@ -7,8 +7,8 @@ import {
   Loader2,
   RefreshCw,
   SlidersHorizontal,
-} from 'lucide-react';
-import API from '../api/axiosInstance';
+} from "lucide-react";
+import API from "../api/axiosInstance";
 
 const StockOverview = () => {
   const [stocks, setStocks] = useState([]);
@@ -16,9 +16,9 @@ const StockOverview = () => {
   const [loading, setLoading] = useState(true);
 
   // Filter States
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedWarehouse, setSelectedWarehouse] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedWarehouse, setSelectedWarehouse] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
 
   const getItemName = (stock) =>
     stock.finishedGood?.itemName ||
@@ -26,7 +26,7 @@ const StockOverview = () => {
     stock.material?.itemName ||
     stock.material?.materialName ||
     stock.itemName ||
-    'Component';
+    "Component";
 
   const getItemCode = (stock) =>
     stock.finishedGood?.itemCode ||
@@ -34,38 +34,32 @@ const StockOverview = () => {
     stock.material?.itemCode ||
     stock.material?.materialCode ||
     stock.itemCode ||
-    'N/A';
+    "N/A";
 
   const getItemSize = (stock) =>
-    stock.size ||
-    stock.finishedGood?.size ||
-    stock.material?.size ||
-    '';
+    stock.size || stock.finishedGood?.size || stock.material?.size || "";
 
   const getItemCategory = (stock) =>
     stock.finishedGood?.category ||
     stock.material?.category ||
     stock.category ||
-    'General';
+    "General";
 
   const getItemUom = (stock) => {
-    const raw =
-      stock.finishedGood?.uom ||
-      stock.material?.uom ||
-      stock.uom;
-    if (!raw) return 'Pcs';
-    if (typeof raw === 'object') {
-      return raw.abbreviation || raw.uomCode || raw.name || 'Pcs';
+    const raw = stock.finishedGood?.uom || stock.material?.uom || stock.uom;
+    if (!raw) return "Pcs";
+    if (typeof raw === "object") {
+      return raw.abbreviation || raw.uomCode || raw.name || "Pcs";
     }
-    return /^[a-f\d]{24}$/i.test(String(raw)) ? 'Pcs' : raw;
+    return /^[a-f\d]{24}$/i.test(String(raw)) ? "Pcs" : raw;
   };
 
   const fetchStockData = async () => {
     try {
       setLoading(true);
       const [stockRes, whRes] = await Promise.all([
-        API.get('/stocks').catch(() => ({ data: [] })),
-        API.get('/warehouses').catch(() => ({ data: [] })),
+        API.get("/stocks").catch(() => ({ data: [] })),
+        API.get("/warehouses").catch(() => ({ data: [] })),
       ]);
 
       const parsedStocks = Array.isArray(stockRes.data)
@@ -78,7 +72,7 @@ const StockOverview = () => {
       setStocks(parsedStocks);
       setWarehouses(parsedWarehouses);
     } catch (err) {
-      console.error('Error fetching inventory ledger:', err);
+      console.error("Error fetching inventory ledger:", err);
     } finally {
       setLoading(false);
     }
@@ -149,7 +143,7 @@ const StockOverview = () => {
           onClick={fetchStockData}
           className="p-2 bg-slate-50 border hover:bg-slate-100 rounded-lg text-slate-500 transition-all flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
         >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />{' '}
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />{" "}
           Refresh Ledger
         </button>
       </div>
@@ -162,7 +156,7 @@ const StockOverview = () => {
               Total Stored Qty
             </span>
             <h3 className="text-xl font-black text-slate-800 mt-1">
-              {totalStockItems.toLocaleString()}{' '}
+              {totalStockItems.toLocaleString()}{" "}
               <span className="text-xs font-semibold text-slate-400">
                 Units
               </span>
@@ -193,7 +187,7 @@ const StockOverview = () => {
               Active Batches Loaded
             </span>
             <h3 className="text-xl font-black text-slate-800 mt-1">
-              {filteredStocks.length}{' '}
+              {filteredStocks.length}{" "}
               <span className="text-xs font-semibold text-slate-400">
                 Nodes
               </span>
@@ -253,7 +247,7 @@ const StockOverview = () => {
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-xs">
         {loading ? (
           <div className="p-16 text-slate-400 flex items-center justify-center gap-2">
-            <Loader2 className="animate-spin text-emerald-900" size={18} />{' '}
+            <Loader2 className="animate-spin text-emerald-900" size={18} />{" "}
             Syncing live stock ledger points...
           </div>
         ) : filteredStocks.length === 0 ? (
@@ -280,9 +274,9 @@ const StockOverview = () => {
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                 {filteredStocks.map((stock) => {
                   const finalColorName =
-                    stock.color?.colorName || stock.color?.name || 'Default';
+                    stock.color?.colorName || stock.color?.name || "Default";
                   const finalColorCode =
-                    stock.color?.colorCode || stock.color?.code || 'N/A';
+                    stock.color?.colorCode || stock.color?.code || "N/A";
                   const inQty = Number(stock.inQty) || 0;
                   const outQty = Number(stock.outQty) || 0;
                   const itemQty = Number(stock.balanceQty ?? stock.qty) || 0;
@@ -300,7 +294,7 @@ const StockOverview = () => {
                         </div>
                         <div className="text-[10px] text-slate-400 font-semibold uppercase mt-0.5">
                           Code: {getItemCode(stock)}
-                          {sizeLabel ? ` · Size: ${sizeLabel}` : ''}
+                          {sizeLabel ? ` · Size: ${sizeLabel}` : ""}
                         </div>
                       </td>
 
@@ -315,10 +309,10 @@ const StockOverview = () => {
                           <span
                             className="w-2.5 h-3 rounded-full border"
                             style={{
-                              backgroundColor: stock.color?.code || '#ccc',
+                              backgroundColor: stock.color?.code || "#ccc",
                             }}
                           />
-                          {finalColorName}{' '}
+                          {finalColorName}{" "}
                           <span className="text-slate-400 font-normal">
                             ({finalColorCode})
                           </span>
@@ -328,15 +322,15 @@ const StockOverview = () => {
                       <td className="py-3.5 px-5">
                         <div className="font-bold text-emerald-950 flex items-center gap-1.5">
                           <Warehouse size={12} className="text-slate-400" />
-                          {stock.warehouse?.warehouseName || 'Main Depot'}
+                          {stock.warehouse?.warehouseName || "Main Depot"}
                         </div>
                         <div className="text-[10px] text-slate-400 uppercase mt-0.5 font-semibold">
-                          Node: {stock.warehouse?.warehouseCode || 'WH'}
+                          Node: {stock.warehouse?.warehouseCode || "WH"}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-5 text-right text-slate-600">
-                        LKR{' '}
+                        LKR{" "}
                         {itemPrice.toLocaleString(undefined, {
                           minimumFractionDigits: 2,
                         })}
@@ -345,20 +339,11 @@ const StockOverview = () => {
                       <td className="py-3.5 px-5 text-center text-xs text-slate-400 uppercase">
                         {getItemUom(stock)}
                       </td>
-
-                      <td className="py-3.5 px-5 text-right font-semibold text-emerald-700 tabular-nums">
-                        +{inQty.toLocaleString()}
-                      </td>
-
-                      <td className="py-3.5 px-5 text-right font-semibold text-rose-600 tabular-nums">
-                        -{outQty.toLocaleString()}
-                      </td>
-
                       <td
                         className={`py-3.5 px-5 text-right font-black text-sm bg-emerald-50/10 tabular-nums ${
                           itemQty <= 10
-                            ? 'text-rose-600 font-bold'
-                            : 'text-emerald-900'
+                            ? "text-rose-600 font-bold"
+                            : "text-emerald-900"
                         }`}
                       >
                         {itemQty.toLocaleString()}

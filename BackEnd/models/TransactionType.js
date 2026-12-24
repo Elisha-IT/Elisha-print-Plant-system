@@ -18,7 +18,14 @@ const transactionTypeSchema = new mongoose.Schema(
 
     sourceType: {
       type: String,
-      enum: ["with_po", "with_issuing", "open_balance", "with_print_output"],
+      enum: [
+        "with_po",
+        "with_issuing",
+        "with_invoice",
+        "with_grn",
+        "open_balance",
+        "with_print_output",
+      ],
       required: true,
       default: "with_po",
     },
@@ -26,6 +33,8 @@ const transactionTypeSchema = new mongoose.Schema(
     requiresPO: { type: Boolean, default: false },
     requiresSupplier: { type: Boolean, default: true },
     requiresIssuing: { type: Boolean, default: false },
+    requiresInvoice: { type: Boolean, default: false },
+    requiresGRN: { type: Boolean, default: false },
     requiresPrintOutput: { type: Boolean, default: false },
     requiresQC: { type: Boolean, default: false },
     allowsPartialReceipt: { type: Boolean, default: true },

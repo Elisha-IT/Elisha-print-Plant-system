@@ -10,27 +10,79 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 10mm;
   }
 
-  body * {
-    visibility: hidden;
+  /* Hide non-print UI including flex/grid sidebar columns */
+  aside,
+  nav,
+  header,
+  footer,
+  .sidebar,
+  .no-print,
+  [class*="print:hidden"],
+  body > #root > div > div:first-child:not(:has(.po-print-overlay)),
+  body > #root > div > aside,
+  body > #root > div > nav {
+    display: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    flex: 0 0 0 !important;
   }
 
-  .po-print-overlay,
-  .po-print-overlay * {
-    visibility: visible;
-  }
-
-  .po-print-overlay {
-    position: fixed !important;
-    inset: 0 !important;
+  /* Force parent containers to full width without clipping */
+  html,
+  body,
+  #root,
+  #root > div,
+  main,
+  [class*="layout"],
+  [class*="Layout"] {
+    display: block !important;
     width: 100% !important;
+    max-width: 100% !important;
     height: auto !important;
-    background: #ffffff !important;
-    padding: 0 !important;
+    min-height: 0 !important;
+    max-height: none !important;
     margin: 0 !important;
+    padding: 0 !important;
     overflow: visible !important;
-    z-index: 9999 !important;
+    transform: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Statement card takes full A4 width */
+  .po-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    visibility: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .po-print-overlay * {
+    visibility: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  tr,
+  thead,
+  .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

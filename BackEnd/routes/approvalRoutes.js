@@ -3,6 +3,36 @@ const router = express.Router();
 const Approval = require("../models/Approval");
 const SalesOrder = require("../models/SalesOrder");
 const Costing = require("../models/Costing");
+const GRN = require("../models/GRN");
+const Material = require("../models/Material");
+const FinishedGood = require("../models/FinishedGood");
+const Stock = require("../models/Stock");
+
+// Helper: Update stock when GRN is approved
+const applyStockForApprovedGrn = async (items = []) => {
+  for (const item of items) {
+    if (item.material && item.storeLocation) {
+      await Material.findByIdAndUpdate(item.material, {
+        $inc: { stockBalance: Number(item.receivedQty || 0) },
+      }).catch(() => {});
+
+      await FinishedGood.findByIdAndUpdate(item.material, {
+        $inc: { stockBalance: Number(item.receivedQty || 0) },
+      }).catch(() => {});
+
+      await Stock.findOneAndUpdate(
+        {
+          material: item.material,
+          color: item.color,
+          warehouse: item.storeLocation,
+          unitPrice: Number(item.unitPrice || 0),
+        },
+        { $inc: { qty: Number(item.receivedQty || 0) } },
+        { upsert: true, new: true },
+      );
+    }
+  }
+};
 
 // 1. GET PENDING APPROVALS FOR THE CURRENT LOGGED-IN USER ONLY
 router.get("/pending", async (req, res) => {
@@ -38,64 +68,42 @@ router.get("/pending", async (req, res) => {
 
 // 2. APPROVAL ACTION (APPROVE / REJECT RUNNER)
 router.post("/:id/action", async (req, res) => {
-  const { status } = req.body; // ලැබෙන්නේ 'APPROVED' හෝ 'REJECTED' (හෝ lowercase වලින් විය හැක)
+  const { status, user } = req.body;
   try {
-    console.log(
-      "🔍 Action Request - ID:",
-      req.params.id,
-      "Status received:",
-      status,
-    );
-
     const normalizedStatus = status
       ? status.toString().toUpperCase()
       : "APPROVED";
 
     const approval = await Approval.findByIdAndUpdate(
       req.params.id,
-      { status: normalizedStatus },
+      {
+        status: normalizedStatus,
+        approvedBy: user || "ADMIN",
+        actionDate: new Date().toISOString().split("T")[0],
+      },
       { new: true },
     );
 
-    if (!approval)
+    if (!approval) {
       return res.status(404).json({ message: "Approval request not found" });
+    }
 
-    console.log(
-      "🔍 Found Approval Doc:",
-      approval.documentType,
-      "DocID:",
-      approval.docId,
-    );
+    const docType = (approval.documentType || "").toString().toLowerCase();
+    const isApproved = normalizedStatus === "APPROVED";
 
-    // 🌟 1. Sales Order එකක් නම් (documentType එකේ අකුරු කොහොම තිබුණත් හරියටම අල්ලා ගනී)
-    if (
-      approval.documentType &&
-      approval.documentType.toString().toLowerCase().includes("sales order")
-    ) {
-      const isApproved = normalizedStatus === "APPROVED";
-      const finalStatus = isApproved ? "Completed" : "Draft";
-
-      const updatedOrder = await SalesOrder.findByIdAndUpdate(
+    // 1. Sales Order
+    if (docType.includes("sales order")) {
+      await SalesOrder.findByIdAndUpdate(
         approval.docId,
-        { status: finalStatus },
+        { status: isApproved ? "Completed" : "Draft" },
         { new: true },
-      );
-
-      console.log(
-        `✅ Sales Order (${approval.docId}) status successfully changed to: ${finalStatus}`,
       );
     }
 
-    // 🌟 2. Costing Template එකක් නම්
-    if (
-      approval.documentType &&
-      approval.documentType.toString().toLowerCase().includes("costing")
-    ) {
-      const isApproved = normalizedStatus === "APPROVED";
-      const finalCostingStatus = isApproved ? "Completed" : "Draft";
-
+    // 2. Costing Template
+    if (docType.includes("costing")) {
       await Costing.findByIdAndUpdate(approval.docId, {
-        status: finalCostingStatus,
+        status: isApproved ? "Completed" : "Draft",
       });
 
       const costingDoc = await Costing.findById(approval.docId);
@@ -106,9 +114,26 @@ router.post("/:id/action", async (req, res) => {
       }
     }
 
-    res.json({ message: `Document action processed successfully!`, approval });
+    // 3. GRN / Returns
+    if (docType.includes("grn")) {
+      const grn = await GRN.findById(approval.docId);
+      if (grn && grn.status !== "Completed") {
+        grn.status = isApproved ? "Completed" : "Draft";
+        if (isApproved) {
+          grn.approvedBy = user || "ADMIN";
+          grn.approvedAt = new Date();
+        }
+        await grn.save();
+
+        if (isApproved) {
+          await applyStockForApprovedGrn(grn.items || []);
+        }
+      }
+    }
+
+    res.json({ message: "Document action processed successfully!", approval });
   } catch (err) {
-    console.error("❌ Approval Action Error:", err);
+    console.error("Approval Action Error:", err);
     res.status(500).json({ message: err.message });
   }
 });

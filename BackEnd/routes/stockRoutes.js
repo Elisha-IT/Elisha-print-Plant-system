@@ -6,13 +6,13 @@ const FinishedGood = require("../models/FinishedGood");
 const GRN = require("../models/GRN");
 const Size = require("../models/Size");
 const MaterialIssue = require("../models/MaterialIssue");
+const SalesInvoice = require("../models/SalesInvoice");
 
 const isObjectId = (val) =>
   typeof val === "string" && /^[a-f\d]{24}$/i.test(val);
 
 router.get("/", async (req, res) => {
   try {
-
     const liveStock = await Stock.find()
       .populate("material", "materialName materialCode category uom size")
       .populate("color", "colorName colorCode name nameS code")
@@ -24,11 +24,15 @@ router.get("/", async (req, res) => {
       return res.json([]);
     }
 
-    const [recentGrns, finalizedIssues] = await Promise.all([
+    const [recentGrns, finalizedIssues, completedInvoices] = await Promise.all([
       GRN.find({ status: "Completed" }).sort({ updatedAt: -1 }).lean(),
       MaterialIssue.find({ status: "FULLY_ISSUED" })
         .sort({ updatedAt: -1 })
         .lean(),
+      SalesInvoice.find({ status: "Completed" })
+        .sort({ updatedAt: -1 })
+        .lean()
+        .catch(() => []),
     ]);
 
     // 1. GRN IN Map (key: materialId__colorId__warehouseId)
@@ -55,6 +59,16 @@ router.get("/", async (req, res) => {
       outMap.set(key, (outMap.get(key) || 0) + Number(gi.issuedQty || 0));
     }
 
+    for (const inv of completedInvoices) {
+      const wId = String(inv.warehouse?._id || inv.warehouse || "");
+      for (const it of inv.items || []) {
+        const fgId = String(it.finishedGood?._id || it.finishedGood || "");
+        const cId = String(it.color?._id || it.color || "");
+        if (!fgId) continue;
+        const key = `${fgId}__${cId}__${wId}`;
+        outMap.set(key, (outMap.get(key) || 0) + Number(it.qty || 0));
+      }
+    }
     // Map each stock row to its best matching GRN line item if material is missing
     const stockToGrnItem = new Map();
     for (const s of liveStock) {
@@ -157,21 +171,22 @@ router.get("/", async (req, res) => {
       const liveQty = Number(s.qty || 0);
 
       const balanceQty =
-  inQty > 0 || outQty > 0 ? Math.max(0, inQty - outQty) : liveQty;
+        inQty > 0 || outQty > 0 ? Math.max(0, inQty - outQty) : liveQty;
 
-return {
-  ...s,
-  material: mat || fg || (rawId ? rawId : null),
-  finishedGood: fg,
-  itemName: resolvedName,
-  itemCode: resolvedCode,
-  category: fg?.category || mat?.category || (fg ? 'Finished Goods' : 'General'),
-  size: s.size || fg?.size || mat?.size || grnLine?.size || '',
-  uom: resolvedUom,
-  inQty,
-  outQty,
-  balanceQty,
-};
+      return {
+        ...s,
+        material: mat || fg || (rawId ? rawId : null),
+        finishedGood: fg,
+        itemName: resolvedName,
+        itemCode: resolvedCode,
+        category:
+          fg?.category || mat?.category || (fg ? "Finished Goods" : "General"),
+        size: s.size || fg?.size || mat?.size || grnLine?.size || "",
+        uom: resolvedUom,
+        inQty,
+        outQty,
+        balanceQty,
+      };
     });
 
     // Resolve Size ObjectIds to readable names
@@ -202,7 +217,10 @@ return {
       return { ...s, size: cleanSize };
     });
 
-    res.json(finalRows);
+    const activeStockRows = finalRows.filter(
+      (row) => Number(row.balanceQty ?? row.qty ?? 0) > 0,
+    );
+    res.json(activeStockRows);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
