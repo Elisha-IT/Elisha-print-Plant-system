@@ -84,7 +84,15 @@ router.delete("/:id", async (req, res) => {
 router.get("/approved-pos", async (req, res) => {
   try {
     if (!PurchaseOrder) return res.json([]);
-    const pos = await PurchaseOrder.find({}).sort({ createdAt: -1 });
+    const pos = await PurchaseOrder.find({})
+      .populate("supplier", "supplierName")
+      .populate(
+        "items.material",
+        "materialName materialCode itemName itemCode uom unitCost unitPrice",
+      )
+      .populate("items.color", "colorName name code")
+      .sort({ createdAt: -1 })
+      .lean();
     res.json(pos || []);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -96,10 +104,18 @@ router.get("/issuing-records", async (req, res) => {
   try {
     if (!MaterialIssue) return res.json([]);
     const issuings = await MaterialIssue.find({ status: "FULLY_ISSUED" })
-      .populate("material", "materialName materialCode uom")
+      .populate("salesOrder", "orderRef buyerName")
+      .populate("material", "materialName materialCode uom unitCost unitPrice")
       .populate("color", "colorName name code")
       .populate("warehouse", "warehouseName warehouseCode")
-      .sort({ createdAt: -1 });
+      .populate(
+        "items.material",
+        "materialName materialCode uom unitCost unitPrice",
+      )
+      .populate("items.color", "colorName name code")
+      .populate("items.warehouse", "warehouseName warehouseCode")
+      .sort({ createdAt: -1 })
+      .lean();
     res.json(issuings || []);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -111,10 +127,12 @@ router.get("/completed-invoices", async (req, res) => {
   try {
     if (!SalesInvoice) return res.json([]);
     const invs = await SalesInvoice.find({ status: "Completed" })
+      .populate("salesOrder", "orderRef buyerName")
       .populate("warehouse", "warehouseName warehouseCode")
-      .populate("items.finishedGood", "itemName itemCode uom")
+      .populate("items.finishedGood", "itemName itemCode uom unitCost unitPrice")
       .populate("items.color", "colorName name code")
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     res.json(invs || []);
   } catch (err) {
     res.status(500).json({ message: err.message });

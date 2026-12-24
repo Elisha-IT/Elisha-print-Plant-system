@@ -28,6 +28,9 @@ const GRNRegister = () => {
   const [completedInvoices, setCompletedInvoices] = useState([]);
   const [completedPrintQueue, setCompletedPrintQueue] = useState([]);
   const [printPlanSearch, setPrintPlanSearch] = useState("");
+  const [giSearch, setGiSearch] = useState("");
+  const [poSearch, setPoSearch] = useState("");
+  const [invSearch, setInvSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [workflows, setWorkflows] = useState([]);
 
@@ -93,7 +96,9 @@ const GRNRegister = () => {
       wf.title ||
       wf.label ||
       wf.code ||
-      `Workflow (${String(wf._id || "").slice(-6).toUpperCase()})`
+      `Workflow (${String(wf._id || "")
+        .slice(-6)
+        .toUpperCase()})`
     );
   };
 
@@ -217,6 +222,127 @@ const GRNRegister = () => {
     selectedTx?.sourceType === "with_issuing" ||
     selectedTx?.requiresIssuing === true ||
     (selectedTx?.code || "").toUpperCase() === "RET-GI";
+
+  const getPoRemainingQty = (po) => {
+    const poItems = Array.isArray(po?.items) ? po.items : [];
+    if (poItems.length === 0) return 0;
+
+    const receivedMap = new Map();
+    for (const g of grnList) {
+      if (g.status === "Draft") continue;
+      if (
+        String(g.purchaseOrder?._id || g.purchaseOrder || "") !==
+        String(po._id)
+      )
+        continue;
+      for (const gi of g.items || []) {
+        const key = `${String(gi.material?._id || gi.material || "")}__${String(gi.color?._id || gi.color || "")}`;
+        receivedMap.set(
+          key,
+          (receivedMap.get(key) || 0) + Number(gi.receivedQty || 0),
+        );
+      }
+    }
+
+    let rem = 0;
+    for (const pi of poItems) {
+      const matId = String(pi.material?._id || pi.material || "");
+      const colId = String(pi.color?._id || pi.color || "");
+      const orderedQty = Number(pi.orderedQty || pi.quantity || 0);
+      const alreadyReceived = receivedMap.get(`${matId}__${colId}`) || 0;
+      rem += Math.max(0, orderedQty - alreadyReceived);
+    }
+    return rem;
+  };
+
+  const getInvoiceRemainingQty = (inv) => {
+    const invItems = Array.isArray(inv?.items) ? inv.items : [];
+    if (invItems.length === 0) return 0;
+
+    const returnedMap = new Map();
+    for (const g of grnList) {
+      if (g.status === "Draft") continue;
+      if (
+        String(g.salesInvoice?._id || g.salesInvoice || "") !==
+        String(inv._id)
+      )
+        continue;
+      for (const gi of g.items || []) {
+        const key = `${String(gi.material?._id || gi.material || "")}__${String(gi.color?._id || gi.color || "")}`;
+        returnedMap.set(
+          key,
+          (returnedMap.get(key) || 0) + Number(gi.receivedQty || 0),
+        );
+      }
+    }
+
+    let rem = 0;
+    for (const it of invItems) {
+      const fgId = String(it.finishedGood?._id || it.finishedGood || "");
+      const colId = String(it.color?._id || it.color || "");
+      const invQty = Number(it.qty || 0);
+      const alreadyReturned = returnedMap.get(`${fgId}__${colId}`) || 0;
+      rem += Math.max(0, invQty - alreadyReturned);
+    }
+    return rem;
+  };
+
+  const getGiRemainingQty = (iss) => {
+    const lines =
+      Array.isArray(iss.items) && iss.items.length > 0 ? iss.items : [iss];
+
+    const issuedMap = new Map();
+    for (const line of lines) {
+      const mId = String(line.material?._id || line.material || "");
+      const cId = String(
+        line.color?._id || line.color || iss.color?._id || iss.color || "",
+      );
+      if (!mId) continue;
+      const key = `${mId}__${cId}`;
+      issuedMap.set(
+        key,
+        (issuedMap.get(key) || 0) + Number(line.issuedQty ?? line.qty ?? 0),
+      );
+    }
+
+    const returnedMap = new Map();
+    for (const g of grnList) {
+      if (g.status === "Draft") continue;
+      if (
+        String(g.materialIssuing?._id || g.materialIssuing || "") !==
+        String(iss._id)
+      ) {
+        continue;
+      }
+      for (const giLine of g.items || []) {
+        const mId = String(giLine.material?._id || giLine.material || "");
+        const cId = String(giLine.color?._id || giLine.color || "");
+        if (!mId) continue;
+        const key = `${mId}__${cId}`;
+        returnedMap.set(
+          key,
+          (returnedMap.get(key) || 0) + Number(giLine.receivedQty || 0),
+        );
+      }
+    }
+
+    let remaining = 0;
+    for (const [key, issuedQty] of issuedMap.entries()) {
+      remaining += Math.max(0, issuedQty - (returnedMap.get(key) || 0));
+    }
+    return remaining;
+  };
+
+  const availableApprovedPOs = approvedPOs.filter(
+    (po) => getPoRemainingQty(po) > 0,
+  );
+  const availableReturnInvoices = completedInvoices.filter(
+    (inv) => getInvoiceRemainingQty(inv) > 0,
+  );
+  const availableGiRecords = issuingList.filter((iss) => {
+    if (iss.issueCategory === "SUPPLIER_RETURN") return false;
+    return getGiRemainingQty(iss) > 0;
+  });
 
   const togglePrintPlanSelection = (planId) => {
     setForm((prev) => {
@@ -367,8 +493,7 @@ const GRNRegister = () => {
       vehicleNo: grn.vehicleNo,
       remarks: grn.remarks,
       globalWarehouse: warehouseId,
-      workflowTemplate:
-        grn.workflowTemplate?._id || grn.workflowTemplate || "",
+      workflowTemplate: grn.workflowTemplate?._id || grn.workflowTemplate || "",
     });
 
     if (grn.items && grn.items.length > 0) {
@@ -460,39 +585,133 @@ const GRNRegister = () => {
         const inv = completedInvoices.find(
           (i) => String(i._id) === String(form.salesInvoice),
         );
-        initialLines = (inv?.items || []).map((it) => {
-          const fgId = it.finishedGood?._id || it.finishedGood;
-          const unitPrice = Number(it.unitPrice || 0);
-          const qty = Number(it.qty || 0);
-          return {
-            material: fgId,
-            color: it.color?._id || it.color || "",
-            uom: resolveUomLabel(it.uom),
-            receivedQty: qty,
-            unitPrice,
-            totalPrice: qty * unitPrice,
-            storeLocation: form.globalWarehouse,
-            searchQuery: `[${it.itemCode || it.finishedGood?.itemCode || "FG"}] ${it.itemName || it.finishedGood?.itemName || "Item"}`,
-          };
-        });
+
+        const returnedMap = new Map();
+        for (const g of grnList) {
+          if (g.status === "Draft") continue;
+          if (
+            String(g.salesInvoice?._id || g.salesInvoice || "") !==
+            String(form.salesInvoice)
+          )
+            continue;
+          for (const gi of g.items || []) {
+            const key = `${String(gi.material?._id || gi.material || "")}__${String(gi.color?._id || gi.color || "")}`;
+            returnedMap.set(
+              key,
+              (returnedMap.get(key) || 0) + Number(gi.receivedQty || 0),
+            );
+          }
+        }
+
+        initialLines = (inv?.items || [])
+          .map((it) => {
+            const fgObj = it.finishedGood;
+            const fgId = String(fgObj?._id || fgObj || "");
+            if (!fgId) return null;
+
+            const colId = String(it.color?._id || it.color || "");
+            const invQty = Number(it.qty || 0);
+            const alreadyReturned =
+              returnedMap.get(`${fgId}__${colId}`) || 0;
+            const remainingQty = Math.max(0, invQty - alreadyReturned);
+            if (remainingQty <= 0) return null;
+
+            const matchedItem = searchableItems.find(
+              (m) => String(m._id) === fgId,
+            );
+            const unitPrice = Number(
+              it.unitPrice ||
+                fgObj?.unitCost ||
+                fgObj?.unitPrice ||
+                matchedItem?.unitPrice ||
+                0,
+            );
+
+            return {
+              material: fgId,
+              color: colId,
+              uom: resolveUomLabel(it.uom || fgObj?.uom || matchedItem?.uom),
+              receivedQty: remainingQty,
+              unitPrice,
+              totalPrice: remainingQty * unitPrice,
+              storeLocation:
+                inv?.warehouse?._id || inv?.warehouse || form.globalWarehouse,
+              searchQuery: `[${it.itemCode || fgObj?.itemCode || matchedItem?.itemCode || "FG"}] ${it.itemName || fgObj?.itemName || matchedItem?.itemName || "Item"}`,
+            };
+          })
+          .filter(Boolean);
       } else if (form.materialIssuing) {
         const gi = issuingList.find(
           (i) => String(i._id) === String(form.materialIssuing),
         );
         if (gi) {
-          const matId = gi.material?._id || gi.material;
-          initialLines = [
-            {
-              material: matId,
-              color: gi.color?._id || gi.color || "",
-              uom: resolveUomLabel(gi.material?.uom),
-              receivedQty: Number(gi.issuedQty || 0),
-              unitPrice: 0,
-              totalPrice: 0,
-              storeLocation: form.globalWarehouse,
-              searchQuery: `[${gi.material?.materialCode || "MAT"}] ${gi.material?.materialName || "Material"}`,
-            },
-          ];
+          const returnedMap = new Map();
+          for (const g of grnList) {
+            if (g.status === "Draft") continue;
+            if (
+              String(g.materialIssuing?._id || g.materialIssuing || "") !==
+              String(form.materialIssuing)
+            )
+              continue;
+            for (const giLine of g.items || []) {
+              const key = `${String(giLine.material?._id || giLine.material || "")}__${String(giLine.color?._id || giLine.color || "")}`;
+              returnedMap.set(
+                key,
+                (returnedMap.get(key) || 0) + Number(giLine.receivedQty || 0),
+              );
+            }
+          }
+
+          const lines =
+            Array.isArray(gi.items) && gi.items.length > 0 ? gi.items : [gi];
+
+          initialLines = lines
+            .map((line) => {
+              const matObj = line.material;
+              const matId = String(matObj?._id || matObj || "");
+              if (!matId) return null;
+
+              const colId = String(
+                line.color?._id || line.color || gi.color?._id || gi.color || "",
+              );
+              const issuedQty = Number(line.issuedQty ?? line.qty ?? 0);
+              const alreadyReturned =
+                returnedMap.get(`${matId}__${colId}`) || 0;
+              const remainingQty = Math.max(0, issuedQty - alreadyReturned);
+              if (remainingQty <= 0) return null;
+
+              const matchedItem = searchableItems.find(
+                (m) => String(m._id) === matId,
+              );
+              const unitPrice = Number(
+                line.unitPrice ??
+                  matObj?.unitCost ??
+                  matObj?.unitPrice ??
+                  matchedItem?.unitPrice ??
+                  0,
+              );
+
+              return {
+                material: matId,
+                color: colId,
+                uom: resolveUomLabel(
+                  line.uom || matObj?.uom || matchedItem?.uom,
+                ),
+                receivedQty: remainingQty,
+                unitPrice,
+                totalPrice: remainingQty * unitPrice,
+                storeLocation:
+                  line.warehouse?._id ||
+                  line.warehouse ||
+                  gi.warehouse?._id ||
+                  gi.warehouse ||
+                  form.globalWarehouse,
+                searchQuery: matchedItem
+                  ? `[${matchedItem.itemCode}] ${matchedItem.itemName}`
+                  : `[${matObj?.materialCode || "MAT"}] ${matObj?.materialName || "Material"}`,
+              };
+            })
+            .filter(Boolean);
         }
       } else if (isPrintOutputTx) {
         const selectedPlans = completedPrintQueue.filter((p) =>
@@ -644,7 +863,7 @@ const GRNRegister = () => {
   };
 
   const grandTotal = items.reduce(
-    (sum, item) => sum + (item.totalPrice || 0),
+    (sum, item) => sum + Number(item.totalPrice || 0),
     0,
   );
 
@@ -665,6 +884,24 @@ const GRNRegister = () => {
       if (missingColorIdx !== -1) {
         alert(
           `Please select a Color / Shade for row ${missingColorIdx + 1} before submitting.`,
+        );
+        return;
+      }
+
+      const invalidQtyIdx = validItems.findIndex(
+        (i) => Number(i.receivedQty || 0) <= 0,
+      );
+      if (invalidQtyIdx !== -1) {
+        alert(`Qty must be greater than 0 for row ${invalidQtyIdx + 1}.`);
+        return;
+      }
+
+      const invalidPriceIdx = validItems.findIndex(
+        (i) => Number(i.unitPrice || 0) <= 0,
+      );
+      if (invalidPriceIdx !== -1) {
+        alert(
+          `Unit Cost / Price must be greater than 0 for row ${invalidPriceIdx + 1}.`,
         );
         return;
       }
@@ -758,6 +995,9 @@ const GRNRegister = () => {
     setGrnId(null);
     setActiveCreatedBy("");
     setPrintPlanSearch("");
+    setGiSearch("");
+    setPoSearch("");
+    setInvSearch("");
     setOpenDropdownRow(null);
     setIsGridExpanded(false);
     setIsPrintView(false);
@@ -914,6 +1154,9 @@ const GRNRegister = () => {
                   value={form.grnType}
                   onChange={(e) => {
                     setPrintPlanSearch("");
+                    setGiSearch("");
+                    setPoSearch("");
+                    setInvSearch("");
                     setForm({
                       ...form,
                       grnType: e.target.value,
@@ -936,86 +1179,255 @@ const GRNRegister = () => {
 
               {(selectedTx?.sourceType === "with_po" ||
                 selectedTx?.requiresPO) && (
-                <div className="space-y-1">
+                <div className="space-y-1.5 relative">
                   <label className="block text-[11px] text-slate-400 font-medium uppercase">
-                    Select Purchase Order (PO) *
+                    Search Purchase Order (PO) *
                   </label>
-                  <select
-                    required
-                    value={form.purchaseOrder}
-                    onChange={(e) => {
-                      const poId = e.target.value;
-                      const matchedPO = approvedPOs.find((p) => p._id === poId);
-                      setForm({
-                        ...form,
-                        purchaseOrder: poId,
-                        supplier: matchedPO?.supplier || "",
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 border rounded-lg text-sm h-10 font-bold"
-                  >
-                    <option value="">Choose Approved PO</option>
-                    {approvedPOs.map((po) => (
-                      <option key={po._id} value={po._id}>
-                        {po.poNo || po._id.slice(-6).toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+                    <Search
+                      size={14}
+                      className="text-slate-400 mr-2 shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={poSearch}
+                      onChange={(e) => {
+                        setPoSearch(e.target.value);
+                        if (form.purchaseOrder) {
+                          setForm((prev) => ({
+                            ...prev,
+                            purchaseOrder: "",
+                            supplier: "",
+                          }));
+                        }
+                      }}
+                      placeholder="Search PO No or supplier..."
+                      className="w-full bg-transparent text-xs focus:outline-none font-semibold text-slate-800"
+                    />
+                    {form.purchaseOrder && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({
+                            ...prev,
+                            purchaseOrder: "",
+                            supplier: "",
+                          }));
+                          setPoSearch("");
+                        }}
+                        className="text-slate-400 hover:text-slate-700 bg-transparent border-none cursor-pointer p-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {!form.purchaseOrder && poSearch.trim().length > 0 && (
+                    <div className="mt-1 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100">
+                      {availableApprovedPOs
+                        .filter((po) => {
+                          const s = poSearch.toLowerCase();
+                          return (
+                            (po.poNo || "").toLowerCase().includes(s) ||
+                            (po.supplierName || "").toLowerCase().includes(s)
+                          );
+                        })
+                        .map((po) => {
+                          const remQty = getPoRemainingQty(po);
+                          return (
+                            <button
+                              key={po._id}
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  purchaseOrder: po._id,
+                                  supplier: po.supplier || "",
+                                }));
+                                setPoSearch(
+                                  `${po.poNo || po._id.slice(-6).toUpperCase()} · Open Bal: ${remQty}`,
+                                );
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                            >
+                              <span className="font-semibold text-slate-800">
+                                {po.poNo || po._id.slice(-6).toUpperCase()}
+                              </span>
+                              <span className="text-emerald-800 font-bold">
+                                Bal: {remQty}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               )}
 
               {isInvoiceReturnTx && (
-                <div className="space-y-1">
+                <div className="space-y-1.5 relative">
                   <label className="block text-[11px] text-slate-400 font-medium uppercase">
-                    Select Completed Sales Invoice (SI Return) *
+                    Search Completed Sales Invoice (SI Return) *
                   </label>
-                  <select
-                    required
-                    value={form.salesInvoice}
-                    onChange={(e) => {
-                      const invId = e.target.value;
-                      const inv = completedInvoices.find(
-                        (i) => i._id === invId,
-                      );
-                      setForm({
-                        ...form,
-                        salesInvoice: invId,
-                        invoiceNo: inv?.invoiceNo || form.invoiceNo,
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 border rounded-lg text-sm h-10 font-bold"
-                  >
-                    <option value="">Choose Sales Invoice</option>
-                    {completedInvoices.map((inv) => (
-                      <option key={inv._id} value={inv._id}>
-                        {inv.invoiceNo} - {inv.customerName}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+                    <Search
+                      size={14}
+                      className="text-slate-400 mr-2 shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={invSearch}
+                      onChange={(e) => {
+                        setInvSearch(e.target.value);
+                        if (form.salesInvoice) {
+                          setForm((prev) => ({ ...prev, salesInvoice: "" }));
+                        }
+                      }}
+                      placeholder="Search Invoice No or customer..."
+                      className="w-full bg-transparent text-xs focus:outline-none font-semibold text-slate-800"
+                    />
+                    {form.salesInvoice && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, salesInvoice: "" }));
+                          setInvSearch("");
+                        }}
+                        className="text-slate-400 hover:text-slate-700 bg-transparent border-none cursor-pointer p-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {!form.salesInvoice && invSearch.trim().length > 0 && (
+                    <div className="mt-1 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100">
+                      {availableReturnInvoices
+                        .filter((inv) => {
+                          const s = invSearch.toLowerCase();
+                          return (
+                            (inv.invoiceNo || "").toLowerCase().includes(s) ||
+                            (inv.customerName || "").toLowerCase().includes(s)
+                          );
+                        })
+                        .map((inv) => {
+                          const remQty = getInvoiceRemainingQty(inv);
+                          return (
+                            <button
+                              key={inv._id}
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  salesInvoice: inv._id,
+                                  invoiceNo: inv.invoiceNo || prev.invoiceNo,
+                                }));
+                                setInvSearch(
+                                  `${inv.invoiceNo} - ${inv.customerName} · Bal: ${remQty}`,
+                                );
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                            >
+                              <span className="font-semibold text-slate-800">
+                                {inv.invoiceNo} - {inv.customerName}
+                              </span>
+                              <span className="text-emerald-800 font-bold">
+                                Bal: {remQty}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               )}
 
               {isGiReturnTx && (
-                <div className="space-y-1">
+                <div className="space-y-1.5 relative">
                   <label className="block text-[11px] text-slate-400 font-medium uppercase">
-                    Select Material Issue (GI Return) *
+                    Search Material Issue (GI Return) *
                   </label>
-                  <select
-                    required
-                    value={form.materialIssuing}
-                    onChange={(e) =>
-                      setForm({ ...form, materialIssuing: e.target.value })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 border rounded-lg text-sm h-10 font-bold"
-                  >
-                    <option value="">Choose Issued Record</option>
-                    {issuingList.map((iss) => (
-                      <option key={iss._id} value={iss._id}>
-                        ISS-{iss._id.slice(-6).toUpperCase()} ·{" "}
-                        {iss.material?.materialName || "Item"} ({iss.issuedQty})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+                    <Search
+                      size={14}
+                      className="text-slate-400 mr-2 shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={giSearch}
+                      onChange={(e) => {
+                        setGiSearch(e.target.value);
+                        if (form.materialIssuing) {
+                          setForm((prev) => ({ ...prev, materialIssuing: "" }));
+                        }
+                      }}
+                      placeholder="Search GI No, SO Ref, or material..."
+                      className="w-full bg-transparent text-xs focus:outline-none font-semibold text-slate-800"
+                    />
+                    {form.materialIssuing && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, materialIssuing: "" }));
+                          setGiSearch("");
+                        }}
+                        className="text-slate-400 hover:text-slate-700 bg-transparent border-none cursor-pointer p-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {!form.materialIssuing && giSearch.trim().length > 0 && (
+                    <div className="mt-1 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100">
+                      {availableGiRecords
+                        .filter((iss) => {
+                          const s = giSearch.toLowerCase();
+                          const noMatch = (iss.issueNo || "")
+                            .toLowerCase()
+                            .includes(s);
+                          const soMatch = (iss.salesOrder?.orderRef || "")
+                            .toLowerCase()
+                            .includes(s);
+                          const itemMatch = (iss.items || []).some((it) =>
+                            (it.material?.materialName || "")
+                              .toLowerCase()
+                              .includes(s),
+                          );
+                          return noMatch || soMatch || itemMatch;
+                        })
+                        .map((iss) => {
+                          const remQty = getGiRemainingQty(iss);
+                          return (
+                            <button
+                              key={iss._id}
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  materialIssuing: iss._id,
+                                }));
+                                setGiSearch(
+                                  `${iss.issueNo || `ISS-${iss._id.slice(-6).toUpperCase()}`} · Open Bal: ${remQty}`,
+                                );
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                            >
+                              <span className="font-semibold text-slate-800">
+                                {iss.issueNo ||
+                                  `ISS-${iss._id.slice(-6).toUpperCase()}`}{" "}
+                                {iss.salesOrder?.orderRef
+                                  ? `· ${iss.salesOrder.orderRef}`
+                                  : ""}
+                              </span>
+                              <span className="text-emerald-800 font-bold">
+                                Bal: {remQty}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1453,7 +1865,7 @@ const GRNRegister = () => {
           </div>
 
           <div className="po-print-overlay bg-white rounded-xl p-8 border max-w-4xl mx-auto space-y-6 print:border-none print:rounded-none print:shadow-none print:max-w-none">
-             <PrintDocHeader
+            <PrintDocHeader
               docType={
                 isInvoiceReturnTx || isGiReturnTx ? "SUPPLIER_RETURN" : "GRN"
               }

@@ -9,20 +9,81 @@ const generateIssueNo = async (prefix = 'GI') => {
   return `${prefix}-${dateStr}-${(count + 1).toString().padStart(4, '0')}`;
 };
 
+const POPULATE_CONFIG = [
+  { path: 'salesOrder', select: 'orderRef buyerName' },
+  { path: 'productionOrder', select: 'productionOrderNo' },
+  { path: 'material', select: 'materialName materialCode' },
+  { path: 'color', select: 'name colorName code' },
+  { path: 'warehouse', select: 'warehouseName warehouseCode' },
+  { path: 'supplier', select: 'supplierName' },
+  { path: 'grnReference', select: 'grnNo invoiceNo' },
+  { path: 'items.material', select: 'materialName materialCode uom' },
+  { path: 'items.color', select: 'name colorName code' },
+  { path: 'items.warehouse', select: 'warehouseName warehouseCode' },
+];
+
+// Deduct stock for both PRODUCTION GI and SUPPLIER_RETURN (supports multi-item & legacy)
+const deductStockForIssue = async (issueDoc) => {
+  const Stock = mongoose.model('Stock');
+  const lines =
+    Array.isArray(issueDoc.items) && issueDoc.items.length > 0
+      ? issueDoc.items
+      : [issueDoc];
+
+  for (const line of lines) {
+    const materialId = line.material?._id || line.material;
+    const warehouseId = line.warehouse?._id || line.warehouse || issueDoc.warehouse;
+    const colorId = line.color?._id || line.color || null;
+    const qtyToDeduct = Number(line.issuedQty ?? line.qty ?? 0);
+
+    if (!materialId || qtyToDeduct <= 0) continue;
+
+    let remaining = qtyToDeduct;
+
+    // 1. Exact match (material + warehouse + color when present)
+    const exactQuery = { material: materialId };
+    if (warehouseId) exactQuery.warehouse = warehouseId;
+    if (colorId) exactQuery.color = colorId;
+
+    let stockDocs = await Stock.find(exactQuery).sort({ createdAt: 1 });
+
+    // 2. Fallback if line has no color: deduct from matching material + warehouse stocks
+    if (stockDocs.length === 0 && !colorId) {
+      const fallbackQuery = { material: materialId };
+      if (warehouseId) fallbackQuery.warehouse = warehouseId;
+      stockDocs = await Stock.find(fallbackQuery).sort({ createdAt: 1 });
+    }
+
+    for (const s of stockDocs) {
+      if (remaining <= 0) break;
+      const currentQty = Number(s.qty ?? s.balanceQty ?? 0);
+      if (currentQty <= 0) continue;
+
+      const take = Math.min(currentQty, remaining);
+      const nextQty = Number((currentQty - take).toFixed(6));
+
+      s.qty = nextQty;
+      if ('balanceQty' in s) s.balanceQty = nextQty;
+      await s.save();
+
+      remaining = Number((remaining - take).toFixed(6));
+    }
+
+    if (remaining > 0) {
+      const err = new Error(
+        `Insufficient stock for material ${materialId} (short by ${remaining})`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+};
+
 // 1. GET ALL MATERIAL ISSUES (Supports both legacy single-item & new multi-item)
 router.get('/', async (req, res) => {
   try {
     const issues = await MaterialIssue.find()
-      .populate({ path: 'salesOrder', select: 'orderRef buyerName' })
-      .populate({ path: 'productionOrder', select: 'productionOrderNo' })
-      .populate({ path: 'material', select: 'materialName materialCode' })
-      .populate({ path: 'color', select: 'name colorName code' })
-      .populate({ path: 'warehouse', select: 'warehouseName warehouseCode' })
-      .populate({ path: 'supplier', select: 'supplierName' })
-      .populate({ path: 'grnReference', select: 'grnNo invoiceNo' })
-      .populate({ path: 'items.material', select: 'materialName materialCode uom' })
-      .populate({ path: 'items.color', select: 'name colorName code' })
-      .populate({ path: 'items.warehouse', select: 'warehouseName warehouseCode' })
+      .populate(POPULATE_CONFIG)
       .sort({ createdAt: -1 });
 
     res.json(issues);
@@ -32,13 +93,18 @@ router.get('/', async (req, res) => {
   }
 });
 
-// 2. FINALIZE (Single GI Note with all its items)
+// 2. FINALIZE (Single GI / Return Note with all its items + Stock Deduction)
 router.put('/:id/finalize', async (req, res) => {
   const { warehouse } = req.body;
 
   try {
     const issue = await MaterialIssue.findById(req.params.id);
-    if (!issue) return res.status(404).json({ message: 'Issuing record not found' });
+    if (!issue) {
+      return res.status(404).json({ message: 'Issuing record not found' });
+    }
+    if (issue.status === 'FULLY_ISSUED') {
+      return res.status(400).json({ message: 'Issuing record is already finalized.' });
+    }
 
     issue.status = 'FULLY_ISSUED';
     issue.dateIssued = new Date();
@@ -46,31 +112,21 @@ router.put('/:id/finalize', async (req, res) => {
     if (warehouse && mongoose.Types.ObjectId.isValid(warehouse)) {
       const whId = new mongoose.Types.ObjectId(warehouse);
       issue.warehouse = whId;
-      // Update warehouse on all line items if not set
       if (Array.isArray(issue.items) && issue.items.length > 0) {
         issue.items.forEach((it) => {
-          it.warehouse = whId;
+          if (!it.warehouse) it.warehouse = whId;
         });
       }
     }
 
+    await deductStockForIssue(issue);
     await issue.save();
 
-    const updatedIssue = await MaterialIssue.findById(issue._id)
-      .populate({ path: 'salesOrder', select: 'orderRef buyerName' })
-      .populate({ path: 'material', select: 'materialName materialCode' })
-      .populate({ path: 'color', select: 'name colorName code' })
-      .populate({ path: 'warehouse', select: 'warehouseName warehouseCode' })
-      .populate({ path: 'supplier', select: 'supplierName' })
-      .populate({ path: 'grnReference', select: 'grnNo invoiceNo' })
-      .populate({ path: 'items.material', select: 'materialName materialCode uom' })
-      .populate({ path: 'items.color', select: 'name colorName code' })
-      .populate({ path: 'items.warehouse', select: 'warehouseName warehouseCode' });
-
+    const updatedIssue = await MaterialIssue.findById(issue._id).populate(POPULATE_CONFIG);
     res.json(updatedIssue);
   } catch (err) {
     console.error('Finalize Issuing Error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message });
   }
 });
 
@@ -90,14 +146,19 @@ router.post('/manual-issue', async (req, res) => {
     }
 
     const defaultWarehouse = await mongoose.model('Warehouse').findOne();
-    const warehouseId = defaultWarehouse ? defaultWarehouse._id : null;
+    const fallbackWarehouseId = defaultWarehouse ? defaultWarehouse._id : null;
 
     const formattedItems = items.map((item) => {
       const qty = Number(item.requiredQty ?? item.qty ?? 0);
       return {
         material: item.material?._id || item.material,
         color: item.color?._id || item.color || null,
-        warehouse: warehouseId,
+        warehouse:
+          item.warehouse?._id ||
+          item.warehouse ||
+          item.storeLocation?._id ||
+          item.storeLocation ||
+          fallbackWarehouseId,
         size: item.size || 'M',
         uom: item.uom || 'Pcs',
         issuedQty: qty,
@@ -109,11 +170,11 @@ router.post('/manual-issue', async (req, res) => {
     const issueNo = await generateIssueNo('GI');
     const isFinal = Boolean(finalizeNow);
 
-    const savedIssue = await MaterialIssue.create({
+    const issueDoc = new MaterialIssue({
       issueNo,
       salesOrder: finalSalesOrderId || null,
       productionOrder: productionOrderId || null,
-      warehouse: warehouseId,
+      warehouse: formattedItems[0]?.warehouse || fallbackWarehouseId,
       issueType: 'Manual',
       issueCategory: 'PRODUCTION',
       items: formattedItems,
@@ -122,10 +183,15 @@ router.post('/manual-issue', async (req, res) => {
       dateIssued: isFinal ? new Date() : null,
     });
 
+    if (isFinal) {
+      await deductStockForIssue(issueDoc);
+    }
+
+    const savedIssue = await issueDoc.save();
     res.status(201).json(savedIssue);
   } catch (err) {
     console.error('Error creating manual issue:', err);
-    res.status(500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message });
   }
 });
 
@@ -168,9 +234,9 @@ router.post('/supplier-return', async (req, res) => {
 
     const totalQty = formattedItems.reduce((sum, it) => sum + it.issuedQty, 0);
     const issueNo = await generateIssueNo('RET');
-    const isFinal = finalizeNow !== false; // default one-shot finalize for supplier return
+    const isFinal = finalizeNow !== false;
 
-    const savedReturn = await MaterialIssue.create({
+    const returnDoc = new MaterialIssue({
       issueNo,
       salesOrder: null,
       productionOrder: null,
@@ -186,10 +252,15 @@ router.post('/supplier-return', async (req, res) => {
       dateIssued: isFinal ? new Date() : null,
     });
 
+    if (isFinal) {
+      await deductStockForIssue(returnDoc);
+    }
+
+    const savedReturn = await returnDoc.save();
     res.status(201).json(savedReturn);
   } catch (err) {
     console.error('Supplier Return Create Error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message });
   }
 });
 
