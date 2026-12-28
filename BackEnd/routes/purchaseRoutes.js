@@ -12,42 +12,64 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Sequential PO Number Generator (PO-YYMMDD-0001)
+const generatePoNo = async () => {
+  const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '').slice(2);
+  const prefix = `PO-${dateStr}-`;
+  const last = await PurchaseOrder.findOne({ poNo: { $regex: `^${prefix}` } })
+    .sort({ poNo: -1 })
+    .lean();
+  let seq = 1;
+  if (last?.poNo) {
+    const n = parseInt(last.poNo.split('-')[2], 10);
+    if (!Number.isNaN(n)) seq = n + 1;
+  }
+  return `${prefix}${String(seq).padStart(4, '0')}`;
+};
+
 // 2. CREATE NEW PURCHASE ORDER (Shortage අයිතම වලින් PO එකක් සෑදීමට)
 router.post('/create', async (req, res) => {
-  const { productionOrderId, supplierName, expectedDeliveryDate, items, remarks } = req.body;
+  const {
+    productionOrderId = null,
+    supplier = null,
+    supplierName,
+    expectedDeliveryDate,
+    items = [],
+    remarks = '',
+    status = 'Pending'
+  } = req.body;
+
   try {
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.orderedQty || 0) * Number(item.unitPrice || 0)), 0);
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: 'At least one item is required.' });
+    }
+
+    const totalAmount = items.reduce(
+      (sum, item) => sum + Number(item.orderedQty || 0) * Number(item.unitPrice || 0),
+      0
+    );
+
+    const poNo = await generatePoNo();
+    const isBom = Boolean(productionOrderId);
 
     const newPO = new PurchaseOrder({
-      productionOrder: productionOrderId,
+      poNo,
+      poType: isBom ? 'BOM_SHORTAGE' : 'DIRECT',
+      productionOrder: productionOrderId || null,
+      supplier: supplier || null,
       supplierName: supplierName || 'General Supplier',
-      expectedDeliveryDate,
+      expectedDeliveryDate: expectedDeliveryDate || null,
       items,
       totalAmount,
       remarks,
-      status: 'Pending'
+      status
     });
 
     const savedPO = await newPO.save();
     res.status(201).json(savedPO);
   } catch (err) {
-    console.error("❌ PO Creation Error:", err);
+    console.error('❌ PO Creation Error:', err);
     res.status(400).json({ message: err.message });
-  }
-});
-
-// 3. UPDATE PO STATUS (Pending / Approved / Received / Cancelled)
-router.put('/:id/status', async (req, res) => {
-  const { status } = req.body;
-  try {
-    const po = await PurchaseOrder.findById(req.params.id);
-    if (!po) return res.status(404).json({ message: 'Purchase Order not found' });
-
-    po.status = status;
-    await po.save();
-    res.json(po);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
   }
 });
 

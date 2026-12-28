@@ -8,7 +8,8 @@ import {
   Shirt,
   ShoppingCart,
   Tag,
-  Calendar 
+  Calendar,
+  Landmark
 } from 'lucide-react';
 
 const Sidebar = () => {
@@ -16,7 +17,8 @@ const Sidebar = () => {
   const navigate = useNavigate(); 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPartnersOpen, setIsPartnersOpen] = useState(false);
-  const [isMaterialsOpen, setIsMaterialsOpen] = useState(false); 
+  const [isMaterialsOpen, setIsMaterialsOpen] = useState(false);
+  const [isAccountsOpen, setIsAccountsOpen] = useState(false);
 
   const storedPermissions = JSON.parse(localStorage.getItem('userPermissions') || '{}');
   const userRole = localStorage.getItem('userRole');
@@ -52,6 +54,7 @@ const Sidebar = () => {
     if (current !== 'materials') setIsMaterialsOpen(false);
     if (current !== 'partners') setIsPartnersOpen(false);
     if (current !== 'settings') setIsSettingsOpen(false);
+    if (current !== 'accounts') setIsAccountsOpen(false);
   };
 
   return (
@@ -128,6 +131,31 @@ const Sidebar = () => {
                   <NavLink to="/supplier-registration" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><Building2 size={14} /> Supplier Master</NavLink>
                   <NavLink to="/factory-registration" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><Building2 size={14} /> Factory Master</NavLink>
                   <NavLink to="/customers" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><UserCheck size={14} /> Customer Master</NavLink>
+                </div>
+              )}
+            </div>
+          )}
+          {/* ACCOUNTS DROPDOWN */}
+          {hasAccess('accounts') && (
+            <div className="space-y-1 w-full">
+              <button
+                onClick={() => { setIsAccountsOpen(!isAccountsOpen); closeOtherDropdowns('accounts'); }}
+                className={`flex items-center justify-between w-full px-3 py-3 rounded-xl transition-all duration-200 text-left text-white/90 hover:bg-emerald-800 overflow-hidden
+                  ${location.pathname.startsWith('/accounts') ? 'bg-emerald-950/50 text-white font-semibold' : ''}`}
+              >
+                <div className="flex items-center">
+                  <div className="shrink-0"><Landmark size={20} /></div>
+                  <span className="ml-4 font-medium text-sm opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap">Accounts</span>
+                </div>
+                <ChevronDown size={16} className={`opacity-0 group-hover:opacity-100 transition-transform duration-200 ${isAccountsOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {isAccountsOpen && (
+                <div className="pl-4 space-y-1 group-hover:block hidden animate-in slide-in-from-top-2 duration-150">
+                  <NavLink to="/accounts" end className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><Landmark size={14} /> Accounts Overview</NavLink>
+                  <NavLink to="/accounts/coa" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><Database size={14} /> Chart of Accounts</NavLink>
+                  <NavLink to="/accounts/receipts" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><FileText size={14} /> Receipts & Deposits</NavLink>
+                  <NavLink to="/accounts/recon" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><Scale size={14} /> Bank Reconciliation</NavLink>
+                  <NavLink to="/accounts/reports" className={({ isActive }) => `flex items-center w-full px-3 py-2 rounded-lg text-xs font-semibold transition-all gap-2 text-left ${isActive ? 'bg-emerald-800 text-emerald-300' : 'text-white/80 hover:bg-emerald-800/60'}`}><FileClock size={14} /> Ledger & Audit</NavLink>
                 </div>
               )}
             </div>

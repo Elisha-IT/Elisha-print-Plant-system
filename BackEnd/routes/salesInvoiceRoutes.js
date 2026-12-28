@@ -168,13 +168,21 @@ router.post("/save", async (req, res) => {
         invoice.grandTotal = grandTotal;
         invoice.remarks = remarks || "";
         invoice.status = targetStatus;
+        if (targetStatus === "Completed") {
+          const paid = Number(invoice.paidAmount || 0);
+          const returned = Number(invoice.returnedAmount || 0);
+          const bal = Math.max(0, Number((grandTotal - returned - paid).toFixed(2)));
+          invoice.balanceDue = bal;
+          invoice.paymentStatus =
+            paid <= 0 ? "UNPAID" : bal <= 0.01 ? "PAID" : "PARTIAL";
+        }
         if (createdBy) invoice.createdBy = createdBy;
       }
     }
 
     if (!invoice) {
       const invoiceNo = await generateInvoiceNo(invoiceDate);
-      invoice = new SalesInvoice({
+      iinvoice = new SalesInvoice({
         invoiceNo,
         invoiceDate: invoiceDate || new Date().toISOString().split("T")[0],
         salesOrder: salesOrder || null,
@@ -182,9 +190,13 @@ router.post("/save", async (req, res) => {
         warehouse,
         items: validItems,
         grandTotal,
+        paidAmount: 0,
+        returnedAmount: 0,
+        balanceDue: grandTotal,
+        paymentStatus: "UNPAID",
         remarks: remarks || "",
         status: targetStatus,
-        createdBy: createdBy || "ADMIN",
+        createdBy: createdBy || "",
       });
     }
 

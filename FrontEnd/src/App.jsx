@@ -21,6 +21,7 @@ import SizeMaster from './pages/SizeMaster';
 import GoodsIssueWindow from './pages/GoodsIssueWindow'; 
 import MaterialRegistry from './pages/MaterialRegistry'; 
 import PrintPlanning from './pages/PrintPlanning';
+import Accounts from './pages/Accounts';
 
 // 🌟 Transaction Type Master පේජ් එක සම්බන්ධ කිරීම (අලුතින් එක් කළා)
 import TransactionTypeMaster from './pages/TransactionTypeMaster'; 
@@ -84,6 +85,7 @@ function App() {
     if (path.startsWith('/uom-master')) return 'UOM Master';
     if (path.startsWith('/size-master')) return 'Size Master'; 
     if (path.startsWith('/print-planning')) return 'Print Planning';
+    if (path.startsWith('/accounts')) return 'Accounts';
     return 'Dashboard';
   };
 
@@ -179,7 +181,8 @@ function App() {
               <Route path="/user-registry" element={hasRouteAccess('settings') ? <UserRegistry /> : <Navigate to="/dashboard" replace />} /> 
               <Route path="/color-master" element={hasRouteAccess('settings') ? <Settings /> : <Navigate to="/dashboard" replace />} /> 
               <Route path="/uom-master" element={hasRouteAccess('settings') ? <UomMaster /> : <Navigate to="/dashboard" replace />} />  
-              <Route path="/size-master" element={hasRouteAccess('settings') ? <SizeMaster /> : <Navigate to="/dashboard" replace />} />  
+              <Route path="/size-master" element={hasRouteAccess('settings') ? <SizeMaster /> : <Navigate to="/dashboard" replace />} /> 
+               <Route path="/accounts/*" element={hasRouteAccess('accounts') ? <Accounts /> : <Navigate to="/dashboard" replace />} />
               
               {/* වැරදි Route එකක් ගැහුවොත් ඔටෝ ඩෑෂ්බෝඩ් එකට යවයි */}
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -76,6 +76,7 @@ app.use('/api/sizes', require('./routes/sizeRoutes'));
 app.use('/api/customers', customerRoutes);
 app.use('/api/print-planning', require('./routes/printPlanningRoutes'));
 app.use('/api/sales-invoices', salesInvoiceRoutes);
+app.use("/api/accounts", require("./routes/accountRoutes"));
 
 // Stock Overview API එක
 app.use('/api/stocks', require('./routes/stockRoutes'));

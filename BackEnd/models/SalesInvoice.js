@@ -36,6 +36,8 @@ const salesInvoiceSchema = new mongoose.Schema(
         totalPrice: { type: Number, default: 0 },
       },
     ],
+
+    
     grandTotal: { type: Number, default: 0 },
     remarks: { type: String, default: '' },
     status: {
@@ -43,9 +45,25 @@ const salesInvoiceSchema = new mongoose.Schema(
       enum: ['Draft', 'Completed', 'Cancelled'],
       default: 'Draft',
     },
-    createdBy: { type: String, default: 'ADMIN' },
+    createdBy: { type: String, default: '' },
+
+    // --- Accounting / Receivable Tracking ---
+    paidAmount: { type: Number, default: 0 },
+    returnedAmount: { type: Number, default: 0 },
+    balanceDue: { type: Number, default: 0 },
+    paymentStatus: {
+      type: String,
+      enum: ['UNPAID', 'PARTIAL', 'PAID', 'CLOSED'],
+      default: 'UNPAID',
+    },
+    dueDate: { type: String, default: '' },
+    journalEntry: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalEntry',
+      default: null,
+    },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 module.exports = mongoose.model('SalesInvoice', salesInvoiceSchema);
