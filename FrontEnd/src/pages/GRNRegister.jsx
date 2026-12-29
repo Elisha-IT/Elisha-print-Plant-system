@@ -72,6 +72,13 @@ const GRNRegister = () => {
   const isObjectId = (val) =>
     typeof val === "string" && /^[a-f\d]{24}$/i.test(val);
 
+  const formatPoSerial = (po, fallbackId = "") => {
+    if (po?.poNo && /^PO-\d+$/i.test(po.poNo)) return po.poNo;
+    const rawId = po?._id || fallbackId;
+    const tail = String(rawId || "").slice(-5).toUpperCase() || "00001";
+    return `PO-${tail}`;
+  };
+
   const resolveUomLabel = (uomVal, uoms = uomList) => {
     if (!uomVal) return "Pcs";
     if (typeof uomVal === "object") {
@@ -389,7 +396,7 @@ const GRNRegister = () => {
     const poId = g.purchaseOrder?._id || g.purchaseOrder;
     if (poId) {
       const matchedPo = approvedPOs.find((p) => String(p._id) === String(poId));
-      return matchedPo?.supplierName || "PO Supplier";
+      return formatPoSerial(matchedPo || g.purchaseOrder, poId);
     }
     return "Print Output / Direct";
   };
@@ -405,7 +412,7 @@ const GRNRegister = () => {
       const po = approvedPOs.find(
         (p) => String(p._id) === String(form.purchaseOrder),
       );
-      return `PO: ${po?.poNo || String(form.purchaseOrder).slice(-6).toUpperCase()}`;
+      return `PO: ${formatPoSerial(po, form.purchaseOrder)}`;
     }
     if (isPrintOutputTx && form.printPlanIds.length > 0) {
       const labels = form.printPlanIds.map((id) => {
@@ -1226,14 +1233,18 @@ const GRNRegister = () => {
                     <div className="mt-1 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100">
                       {availableApprovedPOs
                         .filter((po) => {
-                          const s = poSearch.toLowerCase();
+                          const s = poSearch.trim().toLowerCase();
+                          if (!s || s === "po") return true;
+                          const displayNo = formatPoSerial(po).toLowerCase();
                           return (
-                            (po.poNo || "").toLowerCase().includes(s) ||
+                            displayNo.includes(s) ||
+                            String(po._id || "").toLowerCase().includes(s) ||
                             (po.supplierName || "").toLowerCase().includes(s)
                           );
                         })
                         .map((po) => {
                           const remQty = getPoRemainingQty(po);
+                          const label = formatPoSerial(po);
                           return (
                             <button
                               key={po._id}
@@ -1242,16 +1253,17 @@ const GRNRegister = () => {
                                 setForm((prev) => ({
                                   ...prev,
                                   purchaseOrder: po._id,
-                                  supplier: po.supplier || "",
+                                  supplier:
+                                    po.supplier?._id || po.supplier || "",
                                 }));
                                 setPoSearch(
-                                  `${po.poNo || po._id.slice(-6).toUpperCase()} · Open Bal: ${remQty}`,
+                                  `${label} · ${po.supplierName || "Supplier"} · Bal: ${remQty}`,
                                 );
                               }}
                               className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
                             >
                               <span className="font-semibold text-slate-800">
-                                {po.poNo || po._id.slice(-6).toUpperCase()}
+                                {label} · {po.supplierName || "Supplier"}
                               </span>
                               <span className="text-emerald-800 font-bold">
                                 Bal: {remQty}

@@ -2,13 +2,14 @@ const mongoose = require('mongoose');
 
 // --- 1. ORDER ITEM BREAKDOWN SCHEMA ---
 const OrderItemSchema = new mongoose.Schema({
-  material: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', required: true },
-  color: { type: mongoose.Schema.Types.ObjectId, ref: 'Color', required: true },
-  size: { type: String, required: true, trim: true }, 
+  material: { type: mongoose.Schema.Types.ObjectId, ref: 'FinishedGood', required: true },
+  printNumber: { type: String, required: true, trim: true }, // උදා: PN-1002
+  color: { type: mongoose.Schema.Types.ObjectId, ref: 'Color', default: null }, // optional
+  size: { type: String, default: '', trim: true }, // optional
   quantity: { type: Number, required: true, min: 1 },
   unitPrice: { type: Number, required: true, min: 0 },
-  
-  // 🌟 ✅ FIXED: Live MRP Allocation එක ඩේටාබේස් එකේ සේව් වීමට මේ ෆීල්ඩ්ස් දෙක අනිවාර්යයෙන්ම තිබිය යුතුය!
+
+  // Live MRP Allocation
   autoIssuedQty: { type: Number, default: 0 },
   netRequiredQty: { type: Number, default: 0 }
 });

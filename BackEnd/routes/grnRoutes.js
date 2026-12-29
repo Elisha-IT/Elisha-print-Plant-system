@@ -33,10 +33,10 @@ try {
 router.get("/", async (req, res) => {
   try {
     const grnList = await GRN.find()
-      .populate("supplier", "supplierName")
+      .populate("supplier", "supplierName companyName name")
       .populate(
         "grnType",
-        "typeName code typeCode sourceType requiresInvoice requiresIssuing requiresPO requiresGRN",
+        "typeName code typeCode sourceType requiresInvoice requiresIssuing requiresPO requiresGRN requiresPrintOutput",
       )
       .populate("purchaseOrder")
       .populate("materialIssuing")
@@ -80,22 +80,29 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
-// 1.2 GET APPROVED PURCHASE ORDERS
+// 1.2 GET APPROVED / OPEN PURCHASE ORDERS (BOM + Direct PO)
 router.get("/approved-pos", async (req, res) => {
   try {
     if (!PurchaseOrder) return res.json([]);
     const pos = await PurchaseOrder.find({})
-      .populate("supplier", "supplierName")
+      .populate("supplier", "supplierName companyName name")
       .populate(
         "items.material",
         "materialName materialCode itemName itemCode uom unitCost unitPrice",
       )
-      .populate("items.color", "colorName name code")
       .sort({ createdAt: -1 })
       .lean();
-    res.json(pos || []);
+    return res.json(Array.isArray(pos) ? pos : []);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("GRN approved-pos populate error:", err.message);
+    try {
+      const rawPos = await PurchaseOrder.find({})
+        .sort({ createdAt: -1 })
+        .lean();
+      return res.json(Array.isArray(rawPos) ? rawPos : []);
+    } catch (innerErr) {
+      return res.status(500).json({ message: innerErr.message });
+    }
   }
 });
 
@@ -174,6 +181,7 @@ router.post("/save", async (req, res) => {
     purchaseOrder,
     materialIssuing,
     salesInvoice,
+    sourcePlanIds,
     supplier,
     invoiceNo,
     vehicleNo,
@@ -281,6 +289,7 @@ router.post("/save", async (req, res) => {
             purchaseOrder: poId,
             materialIssuing: issuingId,
             salesInvoice: salesInvoiceId,
+            sourcePlanIds: Array.isArray(sourcePlanIds) ? sourcePlanIds : [],
             supplier: supplierId,
             invoiceNo,
             vehicleNo,
@@ -311,6 +320,7 @@ router.post("/save", async (req, res) => {
         purchaseOrder: poId,
         materialIssuing: issuingId,
         salesInvoice: salesInvoiceId,
+        sourcePlanIds: Array.isArray(sourcePlanIds) ? sourcePlanIds : [],
         supplier: supplierId,
         invoiceNo: invoiceNo || "N/A",
         vehicleNo,
@@ -323,6 +333,7 @@ router.post("/save", async (req, res) => {
       });
       await grnDoc.save();
     }
+
     if (
       status === "Pending Approval" &&
       previousStatus !== "Pending Approval"
@@ -334,7 +345,6 @@ router.post("/save", async (req, res) => {
           .findById(workflowTemplateId)
           .lean()
           .catch(() => null);
-        // Workflow එකේ first approver / username එක තියෙනවා නම් ගන්නවා
         approverName =
           wf?.steps?.[0]?.approver ||
           wf?.steps?.[0]?.username ||
@@ -344,7 +354,7 @@ router.post("/save", async (req, res) => {
 
       await Approval.create({
         documentType: "GRN",
-        docId: grnDoc._id, // ✅ models/Approval.js එකේ exact field name එක
+        docId: grnDoc._id,
         docNo: grnDoc.grnNo,
         requestedBy: createdBy || "ADMIN",
         approver: approverName,

@@ -64,24 +64,30 @@ router.post('/', async (req, res) => {
 
 // 3. ADD ITEM TO SALES ORDER BREAKDOWN GRID
 router.post('/:id/items', async (req, res) => {
-  const { material, color, size, quantity, unitPrice, warehouse } = req.body;
+  const { material, printNumber, color, size, quantity, unitPrice, warehouse } = req.body;
   const reqQty = Number(quantity || 0);
 
   try {
     const order = await SalesOrder.findById(req.params.id);
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    const cleanMaterialId = material && material._id ? String(material._id) : String(material);
-    const cleanColorId = color && color._id ? String(color._id) : String(color);
+    const cleanMaterialId = material && material._id ? String(material._id).trim() : String(material || '').trim();
+    const cleanPrintNo = String(printNumber || '').trim();
+    if (!cleanMaterialId || !cleanPrintNo) {
+      return res.status(400).json({ message: 'Material and Print Number are required.' });
+    }
+
+    const rawColorId = color && color._id ? String(color._id).trim() : String(color || '').trim();
+    const cleanColorId = mongoose.Types.ObjectId.isValid(rawColorId)
+      ? new mongoose.Types.ObjectId(rawColorId)
+      : null;
+    const cleanSize = String(size || '').trim();
 
     let queryFilter = {
-      material: new mongoose.Types.ObjectId(cleanMaterialId.trim()),
-      color: new mongoose.Types.ObjectId(cleanColorId.trim())
+      material: new mongoose.Types.ObjectId(cleanMaterialId)
     };
-
-    if (warehouse) {
-      queryFilter.warehouse = warehouse;
-    }
+    if (cleanColorId) queryFilter.color = cleanColorId;
+    if (warehouse) queryFilter.warehouse = warehouse;
 
     const availableStocks = await Stock.find(queryFilter);
 
@@ -95,7 +101,7 @@ router.post('/:id/items', async (req, res) => {
       if (stockQty <= 0) continue;
 
       const issueFromThisWarehouse = Math.min(stockQty, remainingToIssue);
-      
+
       await Stock.findByIdAndUpdate(stockDoc._id, {
         $inc: { qty: -issueFromThisWarehouse }
       });
@@ -103,8 +109,8 @@ router.post('/:id/items', async (req, res) => {
       const newIssueNode = new MaterialIssue({
         salesOrder: order._id,
         material: new mongoose.Types.ObjectId(cleanMaterialId),
-        color: new mongoose.Types.ObjectId(cleanColorId),
-        size: size || 'M', 
+        color: cleanColorId || stockDoc.color || null,
+        size: cleanSize,
         warehouse: stockDoc.warehouse,
         issuedQty: issueFromThisWarehouse,
         status: 'PENDING_ISSUE'
@@ -115,34 +121,29 @@ router.post('/:id/items', async (req, res) => {
       totalAutoIssued += issueFromThisWarehouse;
     }
 
-    const netRequiredQty = remainingToIssue; 
-
-    order.items.push({ 
-      material: new mongoose.Types.ObjectId(cleanMaterialId), 
-      color: new mongoose.Types.ObjectId(cleanColorId), 
-      size: size || 'M', 
-      quantity: reqQty, 
-      netRequiredQty: Number(netRequiredQty), 
-      autoIssuedQty: Number(totalAutoIssued), 
-      unitPrice: Number(unitPrice),
-      warehouse: warehouse || 'Main Warehouse'
+    order.items.push({
+      material: new mongoose.Types.ObjectId(cleanMaterialId),
+      printNumber: cleanPrintNo,
+      color: cleanColorId,
+      size: cleanSize,
+      quantity: reqQty,
+      netRequiredQty: Number(remainingToIssue),
+      autoIssuedQty: Number(totalAutoIssued),
+      unitPrice: Number(unitPrice || 0)
     });
 
     order.totalQuantity = order.items.reduce((sum, item) => sum + item.quantity, 0);
     order.totalAmount = order.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
 
     await order.save();
-    
+
     const populatedOrder = await SalesOrder.findById(order._id)
-      .populate({
-        path: 'items.material',
-        model: 'FinishedGood'
-      })
+      .populate({ path: 'items.material', model: 'FinishedGood' })
       .populate('items.color');
 
     res.json(populatedOrder);
   } catch (err) {
-    console.error("❌ MRP Error inside Sales Order Breakdown:", err);
+    console.error('❌ MRP Error inside Sales Order Breakdown:', err);
     res.status(400).json({ message: err.message });
   }
 });

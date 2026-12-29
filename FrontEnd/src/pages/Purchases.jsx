@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   Loader2,
   Search,
@@ -10,18 +10,46 @@ import {
   Lock,
   Plus,
   Trash2,
-} from 'lucide-react';
-import API from '../api/axiosInstance';
+} from "lucide-react";
+import API from "../api/axiosInstance";
 
 const isCompletedStatus = (status) =>
-  status === 'Completed' || status === 'Received';
+  status === "Completed" || status === "Received";
+
+const toLabel = (val, fallback = "") => {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === "string" || typeof val === "number") return String(val);
+  return String(
+    val.abbreviation ||
+      val.uomCode ||
+      val.code ||
+      val.symbol ||
+      val.shortName ||
+      val.name ||
+      val.uomName ||
+      val.label ||
+      fallback,
+  );
+};
+
+const getSupplierLabel = (s) =>
+  s?.companyName || s?.name || s?.supplierName || "";
+
+const formatPoSerial = (po) => {
+  if (po?.poNo && /^PO-\d+$/i.test(po.poNo)) return po.poNo;
+  const tail =
+    String(po?._id || "")
+      .slice(-5)
+      .toUpperCase() || "00001";
+  return `PO-${tail}`;
+};
 
 const emptyPoItem = () => ({
-  material: '',
-  materialName: '',
-  itemCode: '',
-  colorName: 'Standard',
-  uom: 'Pcs',
+  material: "",
+  materialName: "",
+  itemCode: "",
+  colorName: "Standard",
+  uom: "",
   orderedQty: 1,
   unitPrice: 0,
 });
@@ -31,23 +59,25 @@ const Purchases = () => {
   const [suppliers, setSuppliers] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState("");
 
   // Modal / Details View States
   const [selectedPO, setSelectedPO] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editItems, setEditItems] = useState([]);
-  const [editSupplier, setEditSupplier] = useState('');
+  const [editSupplier, setEditSupplier] = useState("");
+  const [editSupplierId, setEditSupplierId] = useState("");
+  const [isSupplierSearchOpen, setIsSupplierSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Direct PO Creation Modal States
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [creatingPo, setCreatingPo] = useState(false);
   const [createForm, setCreateForm] = useState({
-    supplierId: '',
-    supplierName: '',
-    expectedDeliveryDate: '',
-    remarks: '',
+    supplierId: "",
+    supplierName: "",
+    expectedDeliveryDate: "",
+    remarks: "",
     items: [emptyPoItem()],
   });
 
@@ -58,17 +88,27 @@ const Purchases = () => {
     try {
       setLoading(true);
       const [poRes, supRes, matRes] = await Promise.all([
-        API.get('/purchases'),
-        API.get('/suppliers').catch(() => ({ data: [] })),
-        API.get('/materials').catch(() => ({ data: [] })),
+        API.get("/purchases"),
+        API.get("/suppliers").catch(() => ({ data: [] })),
+        API.get("/materials").catch(() => ({ data: [] })),
       ]);
 
-      const rows = Array.isArray(poRes.data) ? poRes.data : poRes.data?.data || [];
+      const rows = Array.isArray(poRes.data)
+        ? poRes.data
+        : poRes.data?.data || [];
       setPurchaseOrders(rows);
-      setSuppliers(Array.isArray(supRes.data) ? supRes.data : []);
-      setMaterials(Array.isArray(matRes.data) ? matRes.data : []);
+
+      const supRows = Array.isArray(supRes.data)
+        ? supRes.data
+        : supRes.data?.data || supRes.data?.suppliers || [];
+      setSuppliers(supRows);
+
+      const matRows = Array.isArray(matRes.data)
+        ? matRes.data
+        : matRes.data?.data || [];
+      setMaterials(matRows);
     } catch (err) {
-      console.error('Error loading purchase orders:', err);
+      console.error("Error loading purchase orders:", err);
     } finally {
       setLoading(false);
     }
@@ -82,9 +122,29 @@ const Purchases = () => {
     ? isCompletedStatus(selectedPO.status)
     : false;
 
+  const filteredSuppliers = suppliers.filter((s) => {
+    const q = editSupplier.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      getSupplierLabel(s).toLowerCase().includes(q) ||
+      String(s?.name || "").toLowerCase().includes(q) ||
+      String(s?.supplierCode || "").toLowerCase().includes(q) ||
+      String(s?.phone || "").toLowerCase().includes(q)
+    );
+  });
+
   const handleOpenRowClick = (po) => {
     setSelectedPO(po);
-    setEditSupplier(po.supplierName || '');
+    const resolvedName =
+      po.supplier && typeof po.supplier === "object"
+        ? getSupplierLabel(po.supplier) || po.supplierName || ""
+        : po.supplierName === "Select Supplier"
+          ? ""
+          : po.supplierName || "";
+
+    setEditSupplier(resolvedName);
+    setEditSupplierId(po.supplier?._id || po.supplier || "");
+    setIsSupplierSearchOpen(false);
     setEditItems(po.items ? po.items.map((i) => ({ ...i })) : []);
     setIsModalOpen(true);
   };
@@ -93,8 +153,8 @@ const Purchases = () => {
     if (isSelectedCompleted) return;
     setEditItems((prev) =>
       prev.map((item, idx) =>
-        idx === index ? { ...item, [field]: Number(value) || 0 } : item
-      )
+        idx === index ? { ...item, [field]: Number(value) || 0 } : item,
+      ),
     );
   };
 
@@ -102,43 +162,49 @@ const Purchases = () => {
     e.preventDefault();
     if (!selectedPO || isSelectedCompleted) return;
 
+    if (!editSupplier.trim() || editSupplier.trim() === "Select Supplier") {
+      alert("Please search and select a valid Supplier from the system list.");
+      return;
+    }
+
     try {
       setSaving(true);
       const totalAmount = editItems.reduce(
         (sum, i) => sum + Number(i.orderedQty || 0) * Number(i.unitPrice || 0),
-        0
+        0,
       );
 
       const payload = {
+        supplier: editSupplierId || null,
         supplierName: editSupplier.trim(),
         expectedDeliveryDate: selectedPO.expectedDeliveryDate,
         items: editItems,
         remarks: selectedPO.remarks,
         totalAmount,
-        status: 'Completed',
+        status: "Completed",
       };
 
       const res = await API.put(
         `/purchases/${selectedPO._id}/update`,
-        payload
+        payload,
       );
       const updatedOrder = res.data?.data || res.data || {
         ...selectedPO,
         ...payload,
       };
 
-      alert('Purchase Order finalized and marked as Completed.');
+      alert("Purchase Order finalized and marked as Completed.");
       setSelectedPO(updatedOrder);
       setPurchaseOrders((prev) =>
-        prev.map((po) => (po._id === updatedOrder._id ? updatedOrder : po))
+        prev.map((po) => (po._id === updatedOrder._id ? updatedOrder : po)),
       );
       setIsModalOpen(false);
       await fetchMastersAndOrders();
     } catch (err) {
-      console.error('Error saving purchase order:', err);
+      console.error("Error saving purchase order:", err);
       alert(
         err.response?.data?.message ||
-          'Failed to save changes. Check status enum/validation.'
+          "Failed to save changes. Check status enum/validation.",
       );
     } finally {
       setSaving(false);
@@ -147,20 +213,20 @@ const Purchases = () => {
 
   const handleCancelOrder = async (poId) => {
     if (!selectedPO || isSelectedCompleted) return;
-    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+    if (!window.confirm("Are you sure you want to cancel this order?")) return;
 
     try {
       const res = await API.put(`/purchases/${poId}/status`, {
-        status: 'Cancelled',
+        status: "Cancelled",
       });
-      alert('Purchase order cancelled successfully.');
+      alert("Purchase order cancelled successfully.");
       const updatedOrder = res.data?.data || res.data;
       if (updatedOrder) setSelectedPO(updatedOrder);
       setIsModalOpen(false);
       await fetchMastersAndOrders();
     } catch (err) {
-      console.error('Failed to cancel order:', err);
-      alert(err.response?.data?.message || 'Failed to cancel purchase order.');
+      console.error("Failed to cancel order:", err);
+      alert(err.response?.data?.message || "Failed to cancel purchase order.");
     }
   };
 
@@ -170,17 +236,23 @@ const Purchases = () => {
       ...prev,
       items: prev.items.map((item, idx) => {
         if (idx !== index) return item;
-        if (field === 'material') {
+        if (field === "material") {
           const mat = materials.find((m) => String(m._id) === String(value));
           return {
             ...item,
             material: value,
-            materialName: mat?.materialName || mat?.itemName || item.materialName,
-            itemCode: mat?.materialCode || mat?.itemCode || item.itemCode,
-            uom: mat?.uom || item.uom || 'Pcs',
+            materialName: toLabel(
+              mat?.materialName || mat?.itemName,
+              item.materialName,
+            ),
+            itemCode: toLabel(
+              mat?.materialCode || mat?.itemCode,
+              item.itemCode,
+            ),
+            uom: toLabel(mat?.uom, ""),
           };
         }
-        if (field === 'orderedQty' || field === 'unitPrice') {
+        if (field === "orderedQty" || field === "unitPrice") {
           return { ...item, [field]: Number(value) || 0 };
         }
         return { ...item, [field]: value };
@@ -208,72 +280,61 @@ const Purchases = () => {
   const handleCreateDirectPO = async (e) => {
     e.preventDefault();
     const sup = suppliers.find(
-      (s) => String(s._id) === String(createForm.supplierId)
+      (s) => String(s._id) === String(createForm.supplierId),
     );
     const resolvedSupplierName =
-      sup?.companyName ||
-      sup?.name ||
-      sup?.supplierName ||
-      createForm.supplierName.trim();
+      getSupplierLabel(sup) || createForm.supplierName.trim();
 
     if (!resolvedSupplierName) {
-      alert('Please select or enter a supplier name.');
+      alert("Please select or enter a supplier name.");
       return;
     }
-
-    const toLabel = (val, fallback = "") => {
-  if (val === null || val === undefined) return fallback;
-  if (typeof val === "string" || typeof val === "number") return String(val);
-  return String(
-    val.code || val.symbol || val.shortName || val.name || val.uomName || val.label || fallback
-  );
-};
 
     const validItems = createForm.items
       .filter(
         (it) =>
-          (it.materialName || '').trim() && Number(it.orderedQty || 0) > 0
+          toLabel(it.materialName).trim() && Number(it.orderedQty || 0) > 0,
       )
       .map((it) => ({
-        material: it.material || null,
-        materialName: it.materialName.trim(),
-        itemCode: (it.itemCode || 'MAT').trim(),
-        colorName: (it.colorName || 'Standard').trim(),
-        uom: toLabel(mat?.uom, ""),
+        material: toLabel(it.material?._id || it.material) || null,
+        materialName: toLabel(it.materialName).trim(),
+        itemCode: toLabel(it.itemCode).trim(),
+        colorName: toLabel(it.colorName).trim(),
+        uom: toLabel(it.uom).trim(),
         orderedQty: Number(it.orderedQty || 0),
         unitPrice: Number(it.unitPrice || 0),
       }));
 
     if (validItems.length === 0) {
-      alert('Please add at least one item with a name and ordered quantity.');
+      alert("Please add at least one item with a name and ordered quantity.");
       return;
     }
 
     try {
       setCreatingPo(true);
-      await API.post('/purchases/create', {
+      await API.post("/purchases/create", {
         productionOrderId: null,
         supplier: sup?._id || null,
         supplierName: resolvedSupplierName,
         expectedDeliveryDate: createForm.expectedDeliveryDate || null,
         items: validItems,
         remarks: createForm.remarks.trim(),
-        status: 'Pending',
+        status: "Pending",
       });
 
-      alert('Direct Purchase Order created successfully.');
+      alert("Direct Purchase Order created successfully.");
       setIsCreateOpen(false);
       setCreateForm({
-        supplierId: '',
-        supplierName: '',
-        expectedDeliveryDate: '',
-        remarks: '',
+        supplierId: "",
+        supplierName: "",
+        expectedDeliveryDate: "",
+        remarks: "",
         items: [emptyPoItem()],
       });
       await fetchMastersAndOrders();
     } catch (err) {
-      console.error('Error creating direct PO:', err);
-      alert(err.response?.data?.message || 'Failed to create Purchase Order.');
+      console.error("Error creating direct PO:", err);
+      alert(err.response?.data?.message || "Failed to create Purchase Order.");
     } finally {
       setCreatingPo(false);
     }
@@ -291,20 +352,20 @@ const Purchases = () => {
     const term = searchTerm.trim().toLowerCase();
     if (!term) return true;
     return (
-      (po.supplierName || '').toLowerCase().includes(term) ||
-      (po._id || '').toLowerCase().includes(term) ||
-      (po.poNo || '').toLowerCase().includes(term)
+      (po.supplierName || "").toLowerCase().includes(term) ||
+      (po._id || "").toLowerCase().includes(term) ||
+      formatPoSerial(po).toLowerCase().includes(term)
     );
   });
 
   const editTotalAmount = editItems.reduce(
     (sum, i) => sum + Number(i.orderedQty || 0) * Number(i.unitPrice || 0),
-    0
+    0,
   );
 
   const createTotalAmount = createForm.items.reduce(
     (sum, i) => sum + Number(i.orderedQty || 0) * Number(i.unitPrice || 0),
-    0
+    0,
   );
 
   if (loading) {
@@ -326,8 +387,8 @@ const Purchases = () => {
             Procurement Dashboard
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Manage BOM shortage and direct supplier purchase orders. Completed POs
-            are locked for legal audit and print-only.
+            Manage BOM shortage and direct supplier purchase orders. Completed
+            POs are locked for legal audit and print-only.
           </p>
         </div>
 
@@ -350,7 +411,7 @@ const Purchases = () => {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by supplier name or PO ID..."
+            placeholder="Search by supplier name or PO No..."
             className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-normal focus:outline-none focus:border-slate-400 transition-all"
           />
         </div>
@@ -367,7 +428,7 @@ const Purchases = () => {
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-normal tracking-wider text-xs uppercase">
-                  <th className="p-4 px-6">PO ID / Ref</th>
+                  <th className="p-4 px-6">PO NO</th>
                   <th className="p-4">Source</th>
                   <th className="p-4">Supplier Name</th>
                   <th className="p-4">Order Date</th>
@@ -381,23 +442,23 @@ const Purchases = () => {
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {filteredPOs.map((po) => {
                   const completed = isCompletedStatus(po.status);
-                  const cancelled = po.status === 'Cancelled';
-                  const isDirect = !po.productionOrder || po.poType === 'DIRECT';
+                  const cancelled = po.status === "Cancelled";
+                  const isDirect = !po.productionOrder || po.poType === "DIRECT";
                   const totalAmt =
                     po.items?.reduce(
                       (sum, i) =>
                         sum +
                         Number(i.orderedQty || 0) * Number(i.unitPrice || 0),
-                      0
+                      0,
                     ) ||
                     po.totalAmount ||
                     0;
 
                   const displayStatus = completed
-                    ? 'Completed'
+                    ? "Completed"
                     : cancelled
-                      ? 'Cancelled'
-                      : 'Draft';
+                      ? "Cancelled"
+                      : "Draft";
 
                   return (
                     <tr
@@ -406,17 +467,17 @@ const Purchases = () => {
                       className="hover:bg-slate-50 cursor-pointer transition-colors"
                     >
                       <td className="p-4 px-6 font-mono text-xs text-slate-900 font-bold">
-                        {po.poNo || po._id.slice(-6).toUpperCase()}
+                        {formatPoSerial(po)}
                       </td>
                       <td className="p-4">
                         <span
                           className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                             isDirect
-                              ? 'bg-sky-50 text-sky-800 border-sky-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                              ? "bg-sky-50 text-sky-800 border-sky-200"
+                              : "bg-slate-100 text-slate-700 border-slate-200"
                           }`}
                         >
-                          {isDirect ? 'Direct PO' : 'BOM Shortage'}
+                          {isDirect ? "Direct PO" : "BOM Shortage"}
                         </span>
                       </td>
                       <td className="p-4 font-medium text-slate-900">
@@ -424,15 +485,15 @@ const Purchases = () => {
                       </td>
                       <td className="p-4 text-slate-500">
                         {po.orderDate
-                          ? new Date(po.orderDate).toISOString().split('T')[0]
-                          : 'N/A'}
+                          ? new Date(po.orderDate).toISOString().split("T")[0]
+                          : "N/A"}
                       </td>
                       <td className="p-4 text-slate-500">
                         {po.expectedDeliveryDate
                           ? new Date(po.expectedDeliveryDate)
                               .toISOString()
-                              .split('T')[0]
-                          : 'N/A'}
+                              .split("T")[0]
+                          : "N/A"}
                       </td>
                       <td className="p-4 text-slate-700 font-semibold">
                         {po.items?.length || 0} Items
@@ -445,10 +506,10 @@ const Purchases = () => {
                         <span
                           className={`px-2.5 py-1 rounded text-xs font-semibold border inline-flex items-center gap-1 ${
                             completed
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : cancelled
-                                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
                           }`}
                         >
                           {completed && <Lock size={11} />}
@@ -466,7 +527,7 @@ const Purchases = () => {
                             onClick={() => handleOpenRowClick(po)}
                             className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs transition-all cursor-pointer flex items-center gap-1 border-none font-medium"
                           >
-                            <Eye size={12} /> {completed ? 'View' : 'View & Edit'}
+                            <Eye size={12} /> {completed ? "View" : "View & Edit"}
                           </button>
                           {completed && (
                             <button
@@ -520,16 +581,12 @@ const Purchases = () => {
                     onChange={(e) => {
                       const supId = e.target.value;
                       const sup = suppliers.find(
-                        (s) => String(s._id) === String(supId)
+                        (s) => String(s._id) === String(supId),
                       );
                       setCreateForm((prev) => ({
                         ...prev,
                         supplierId: supId,
-                        supplierName:
-                          sup?.companyName ||
-                          sup?.name ||
-                          sup?.supplierName ||
-                          prev.supplierName,
+                        supplierName: getSupplierLabel(sup) || prev.supplierName,
                       }));
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
@@ -537,7 +594,7 @@ const Purchases = () => {
                     <option value="">-- Select Supplier --</option>
                     {suppliers.map((s) => (
                       <option key={s._id} value={s._id}>
-                        {s.companyName || s.name || s.supplierName}
+                        {getSupplierLabel(s)}
                       </option>
                     ))}
                   </select>
@@ -616,8 +673,8 @@ const Purchases = () => {
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'material',
-                                  e.target.value
+                                  "material",
+                                  e.target.value,
                                 )
                               }
                               className="w-36 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs"
@@ -633,12 +690,12 @@ const Purchases = () => {
                           <td className="p-2">
                             <input
                               required
-                              value={item.materialName}
+                              value={toLabel(item.materialName)}
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'materialName',
-                                  e.target.value
+                                  "materialName",
+                                  e.target.value,
                                 )
                               }
                               placeholder="Material name"
@@ -647,12 +704,12 @@ const Purchases = () => {
                           </td>
                           <td className="p-2">
                             <input
-                              value={item.itemCode}
+                              value={toLabel(item.itemCode)}
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'itemCode',
-                                  e.target.value
+                                  "itemCode",
+                                  e.target.value,
                                 )
                               }
                               placeholder="MAT"
@@ -661,12 +718,12 @@ const Purchases = () => {
                           </td>
                           <td className="p-2">
                             <input
-                              value={item.colorName}
+                              value={toLabel(item.colorName)}
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'colorName',
-                                  e.target.value
+                                  "colorName",
+                                  e.target.value,
                                 )
                               }
                               placeholder="Standard"
@@ -675,12 +732,16 @@ const Purchases = () => {
                           </td>
                           <td className="p-2">
                             <input
-                              value={item.uom}
+                              value={toLabel(item.uom)}
                               onChange={(e) =>
-                                handleCreateItemChange(idx, 'uom', e.target.value)
+                                handleCreateItemChange(
+                                  idx,
+                                  "uom",
+                                  e.target.value,
+                                )
                               }
-                              placeholder="Pcs"
-                              className="w-16 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs font-mono"
+                              placeholder="DB UOM"
+                              className="w-20 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs font-mono"
                             />
                           </td>
                           <td className="p-2">
@@ -693,8 +754,8 @@ const Purchases = () => {
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'orderedQty',
-                                  e.target.value
+                                  "orderedQty",
+                                  e.target.value,
                                 )
                               }
                               className="w-20 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-right font-mono"
@@ -709,8 +770,8 @@ const Purchases = () => {
                               onChange={(e) =>
                                 handleCreateItemChange(
                                   idx,
-                                  'unitPrice',
-                                  e.target.value
+                                  "unitPrice",
+                                  e.target.value,
                                 )
                               }
                               className="w-24 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-right font-mono"
@@ -751,7 +812,7 @@ const Purchases = () => {
 
               <div className="flex justify-between items-center pt-3 border-t border-slate-100">
                 <div className="text-sm font-semibold text-slate-900">
-                  Total PO Amount:{' '}
+                  Total PO Amount:{" "}
                   <span className="font-mono text-emerald-800 ml-2">
                     LKR {createTotalAmount.toLocaleString()}
                   </span>
@@ -784,15 +845,14 @@ const Purchases = () => {
         </div>
       )}
 
-      {/* VIEW / EDIT PURCHASE ORDER MODAL */}
+      {/* VIEW / EDIT PURCHASE ORDER MODAL (WITH SYSTEM SUPPLIER LIVE SEARCH) */}
       {isModalOpen && selectedPO && (
         <div className="print:hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-150">
           <div className="bg-white w-full max-w-3xl rounded-xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 border border-slate-200 max-h-[90vh]">
             <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-white shrink-0">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <ShoppingCart size={18} className="text-slate-500" /> Purchase
-                Order Review (
-                {selectedPO.poNo || selectedPO._id.slice(-6).toUpperCase()})
+                Order Review ({formatPoSerial(selectedPO)})
                 {isSelectedCompleted && (
                   <span className="ml-2 px-2 py-0.5 text-xs rounded bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                     <Lock size={12} /> Locked Legal Document
@@ -813,18 +873,79 @@ const Purchases = () => {
               className="p-6 space-y-5 overflow-y-auto"
             >
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
+                <div className="space-y-1 relative">
                   <label className="block text-xs font-semibold text-slate-600 uppercase">
-                    Supplier Name
+                    Supplier Name (Search System Suppliers) *
                   </label>
-                  <input
-                    type="text"
-                    disabled={isSelectedCompleted}
-                    value={editSupplier}
-                    onChange={(e) => setEditSupplier(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-slate-400 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                  />
+                  <div className="relative">
+                    <Search
+                      size={15}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <input
+                      type="text"
+                      disabled={isSelectedCompleted}
+                      value={editSupplier}
+                      placeholder="Search supplier name, code, or phone..."
+                      onFocus={() =>
+                        !isSelectedCompleted && setIsSupplierSearchOpen(true)
+                      }
+                      onBlur={() =>
+                        setTimeout(() => setIsSupplierSearchOpen(false), 180)
+                      }
+                      onChange={(e) => {
+                        setEditSupplier(e.target.value);
+                        setEditSupplierId("");
+                        setIsSupplierSearchOpen(true);
+                      }}
+                      className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-slate-400 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                    />
+                  </div>
+
+                  {!isSelectedCompleted && isSupplierSearchOpen && (
+                    <div className="absolute z-50 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-xl divide-y divide-slate-100">
+                      {filteredSuppliers.length > 0 ? (
+                        filteredSuppliers.map((s) => {
+                          const label = getSupplierLabel(s);
+                          return (
+                            <button
+                              key={s._id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setEditSupplierId(s._id);
+                                setEditSupplier(label);
+                                setIsSupplierSearchOpen(false);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 bg-transparent border-none cursor-pointer"
+                            >
+                              <div>
+                                <div className="font-semibold text-slate-800">
+                                  {label}
+                                </div>
+                                {s.name &&
+                                  s.companyName &&
+                                  s.name !== s.companyName && (
+                                    <div className="text-[11px] text-slate-500">
+                                      {s.name}
+                                    </div>
+                                  )}
+                              </div>
+                              <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                                {s.supplierCode || s.phone || ""}
+                              </span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3.5 py-2.5 text-xs text-slate-400 italic">
+                          No matching suppliers in system
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
+
                 <div className="space-y-1">
                   <label className="block text-xs font-semibold text-slate-600 uppercase">
                     Current Status
@@ -833,22 +954,22 @@ const Purchases = () => {
                     <span
                       className={`font-bold ${
                         isSelectedCompleted
-                          ? 'text-emerald-800'
-                          : selectedPO.status === 'Cancelled'
-                            ? 'text-rose-700'
-                            : 'text-amber-700'
+                          ? "text-emerald-800"
+                          : selectedPO.status === "Cancelled"
+                            ? "text-rose-700"
+                            : "text-amber-700"
                       }`}
                     >
                       {isSelectedCompleted
-                        ? 'Completed'
-                        : selectedPO.status === 'Cancelled'
-                          ? 'Cancelled'
-                          : 'Draft'}
+                        ? "Completed"
+                        : selectedPO.status === "Cancelled"
+                          ? "Cancelled"
+                          : "Draft"}
                     </span>
                     <span className="text-[11px] text-slate-400 italic">
                       {isSelectedCompleted
-                        ? 'Finalized — editing disabled'
-                        : 'Save & Complete locks editing'}
+                        ? "Finalized — editing disabled"
+                        : "Save & Complete locks editing"}
                     </span>
                   </div>
                 </div>
@@ -878,16 +999,16 @@ const Purchases = () => {
                         return (
                           <tr key={idx} className="hover:bg-slate-50">
                             <td className="p-3 font-medium text-slate-900">
-                              {item.materialName}{' '}
+                              {item.materialName}{" "}
                               <span className="text-xs text-slate-400 font-mono">
                                 ({item.itemCode})
                               </span>
                             </td>
                             <td className="p-3 text-slate-600">
-                              {item.colorName || 'Standard'}
+                              {item.colorName || "Standard"}
                             </td>
                             <td className="p-3 text-center font-mono text-slate-500">
-                              {item.uom}
+                              {toLabel(item.uom)}
                             </td>
                             <td className="p-3 text-right">
                               <input
@@ -897,8 +1018,8 @@ const Purchases = () => {
                                 onChange={(e) =>
                                   handleItemChange(
                                     idx,
-                                    'orderedQty',
-                                    e.target.value
+                                    "orderedQty",
+                                    e.target.value,
                                   )
                                 }
                                 className="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-right font-mono text-sm focus:outline-none focus:border-slate-400 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
@@ -913,8 +1034,8 @@ const Purchases = () => {
                                 onChange={(e) =>
                                   handleItemChange(
                                     idx,
-                                    'unitPrice',
-                                    e.target.value
+                                    "unitPrice",
+                                    e.target.value,
                                   )
                                 }
                                 placeholder="0.00"
@@ -933,7 +1054,7 @@ const Purchases = () => {
               </div>
 
               <div className="flex justify-end pt-2 border-t border-slate-100 text-base font-semibold text-slate-900">
-                Total PO Amount:{' '}
+                Total PO Amount:{" "}
                 <span className="font-mono text-emerald-800 ml-3">
                   LKR {editTotalAmount.toLocaleString()}
                 </span>
@@ -941,7 +1062,7 @@ const Purchases = () => {
 
               <div className="flex justify-between items-center pt-4 border-t border-slate-100">
                 <div>
-                  {!isSelectedCompleted && selectedPO.status !== 'Cancelled' && (
+                  {!isSelectedCompleted && selectedPO.status !== "Cancelled" && (
                     <button
                       type="button"
                       onClick={() => handleCancelOrder(selectedPO._id)}
@@ -973,7 +1094,7 @@ const Purchases = () => {
                       <Printer size={16} /> Print PO Document
                     </button>
                   ) : (
-                    selectedPO.status !== 'Cancelled' && (
+                    selectedPO.status !== "Cancelled" && (
                       <button
                         type="submit"
                         disabled={saving}
@@ -1035,27 +1156,27 @@ const Purchases = () => {
                 </div>
                 <div className="text-right text-xs space-y-1">
                   <div>
-                    PO NO:{' '}
+                    PO NO:{" "}
                     <strong className="font-mono">
-                      {printPO.poNo || printPO._id.slice(-6).toUpperCase()}
+                      {formatPoSerial(printPO)}
                     </strong>
                   </div>
                   <div>
                     STATUS: <strong>{printPO.status}</strong>
                   </div>
                   <div>
-                    ORDER DATE:{' '}
+                    ORDER DATE:{" "}
                     {printPO.orderDate
-                      ? new Date(printPO.orderDate).toISOString().split('T')[0]
-                      : 'N/A'}
+                      ? new Date(printPO.orderDate).toISOString().split("T")[0]
+                      : "N/A"}
                   </div>
                   <div>
-                    EXPECTED DELIVERY:{' '}
+                    EXPECTED DELIVERY:{" "}
                     {printPO.expectedDeliveryDate
                       ? new Date(printPO.expectedDeliveryDate)
                           .toISOString()
-                          .split('T')[0]
-                      : 'N/A'}
+                          .split("T")[0]
+                      : "N/A"}
                   </div>
                 </div>
               </div>
@@ -1066,14 +1187,14 @@ const Purchases = () => {
                     Supplier
                   </span>
                   <strong className="text-sm break-words">
-                    {printPO.supplierName || 'N/A'}
+                    {printPO.supplierName || "N/A"}
                   </strong>
                 </div>
                 <div>
                   <span className="text-slate-500 block uppercase font-semibold">
                     Remarks
                   </span>
-                  <span className="break-words">{printPO.remarks || '-'}</span>
+                  <span className="break-words">{printPO.remarks || "-"}</span>
                 </div>
               </div>
 
@@ -1110,14 +1231,14 @@ const Purchases = () => {
                           {idx + 1}
                         </td>
                         <td className="p-2.5 border border-slate-300 font-medium">
-                          {item.materialName}{' '}
-                          {item.itemCode ? `(${item.itemCode})` : ''}
+                          {item.materialName}{" "}
+                          {item.itemCode ? `(${item.itemCode})` : ""}
                         </td>
                         <td className="p-2.5 border border-slate-300">
-                          {item.colorName || 'Standard'}
+                          {item.colorName || "Standard"}
                         </td>
                         <td className="p-2.5 border border-slate-300 text-center">
-                          {item.uom || 'Pcs'}
+                          {toLabel(item.uom)}
                         </td>
                         <td className="p-2.5 border border-slate-300 text-right font-mono tabular-nums">
                           {Number(item.orderedQty || 0).toLocaleString()}
@@ -1125,7 +1246,7 @@ const Purchases = () => {
                         <td className="p-2.5 border border-slate-300 text-right font-mono tabular-nums">
                           {Number(item.unitPrice || 0).toLocaleString(
                             undefined,
-                            { minimumFractionDigits: 2 }
+                            { minimumFractionDigits: 2 },
                           )}
                         </td>
                         <td className="p-2.5 border border-slate-300 text-right font-mono font-semibold tabular-nums">
@@ -1143,14 +1264,14 @@ const Purchases = () => {
                 <div className="w-72 border-t-2 border-slate-900 pt-2 flex justify-between text-sm font-bold">
                   <span>TOTAL PO AMOUNT</span>
                   <span className="font-mono tabular-nums">
-                    LKR{' '}
+                    LKR{" "}
                     {(
                       printPO.items?.reduce(
                         (sum, i) =>
                           sum +
                           Number(i.orderedQty || 0) *
                             Number(i.unitPrice || 0),
-                        0
+                        0,
                       ) ||
                       printPO.totalAmount ||
                       0
