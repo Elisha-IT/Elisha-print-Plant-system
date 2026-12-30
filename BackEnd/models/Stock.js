@@ -9,7 +9,7 @@ const StockSchema = new mongoose.Schema({
   color: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Color', 
-    required: true 
+    required: null 
   },
   warehouse: { 
     type: mongoose.Schema.Types.ObjectId, 

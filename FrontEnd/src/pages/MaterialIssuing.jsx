@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -57,6 +57,9 @@ const MaterialIssuing = () => {
     items: [],
   });
   const [poBOMItems, setPoBOMItems] = useState([]);
+  const [poSearchTerm, setPoSearchTerm] = useState("");
+  const [isPoDropdownOpen, setIsPoDropdownOpen] = useState(false);
+  const poDropdownRef = useRef(null);
 
   // Supplier Return States
   const [selectedReturnGrnId, setSelectedReturnGrnId] = useState("");
@@ -119,6 +122,16 @@ const MaterialIssuing = () => {
     const matched = colors.find((c) => String(c._id) === String(colorId));
     return matched?.colorName || matched?.name || "Default";
   };
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (poDropdownRef.current && !poDropdownRef.current.contains(e.target)) {
+        setIsPoDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   // Already COMPLETED invoiced qty for a Sales Order (optionally per Finished Good)
   const getInvoicedQtyForSo = (soId, fgId = null) => {
@@ -271,7 +284,7 @@ const MaterialIssuing = () => {
           colorName:
             it.color?.colorName || it.color?.name || getColorLabel(colId),
           storeLocation: whId || null,
-          size: it.size || "M",
+          size: it.size || "",
           uom: resolveUomLabel(it.uom || it.material?.uom),
           receivedQty,
           alreadyReturned,
@@ -311,6 +324,16 @@ const MaterialIssuing = () => {
       );
       return Math.max(0, reqQty - alreadyIssued) > 0;
     });
+  });
+
+  const filteredProductionOrders = availableProductionOrders.filter((po) => {
+    const q = poSearchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (po.productionOrderNo || "").toLowerCase().includes(q) ||
+      (po.salesOrder?.orderRef || "").toLowerCase().includes(q) ||
+      (po.salesOrder?.buyerName || "").toLowerCase().includes(q)
+    );
   });
 
   // System base unit price (from Finished Good master or Stock ledger)
@@ -486,6 +509,8 @@ const MaterialIssuing = () => {
       items: [],
     });
     setPoBOMItems([]);
+    setPoSearchTerm("");
+    setIsPoDropdownOpen(false);
     setSelectedReturnGrnId("");
     setReturnReason("");
     setReturnItems([]);
@@ -1439,7 +1464,7 @@ const MaterialIssuing = () => {
             <div className="overflow-y-auto flex-1 space-y-5 pr-1">
               {issueMode === "PRODUCTION" ? (
                 <>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         Issue Date *
@@ -1456,31 +1481,93 @@ const MaterialIssuing = () => {
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-800 transition-all"
                       />
                     </div>
-                    <div>
+
+                    <div ref={poDropdownRef} className="relative">
                       <label className="block text-xs font-bold text-slate-500 mb-1">
-                        Select Production Order (Pending Balance) *
+                        Search Production / Sales Order *
                       </label>
-                      <select
-                        value={manualIssueForm.productionOrderId}
-                        onChange={(e) =>
-                          handleProductionOrderChange(e.target.value)
-                        }
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-800 transition-all"
-                      >
-                        <option value="">
-                          {availableProductionOrders.length > 0
-                            ? "-- Choose Production Order --"
-                            : "No production orders with remaining BOM balance"}
-                        </option>
-                        {availableProductionOrders.map((po) => (
-                          <option key={po._id} value={po._id}>
-                            {po.productionOrderNo}{" "}
-                            {po.salesOrder?.orderRef
-                              ? `- ${po.salesOrder.orderRef}`
-                              : ""}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="relative">
+                        <Search
+                          size={15}
+                          className="absolute left-3 top-3 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="text"
+                          value={poSearchTerm}
+                          onFocus={() => setIsPoDropdownOpen(true)}
+                          onChange={(e) => {
+                            setPoSearchTerm(e.target.value);
+                            setIsPoDropdownOpen(true);
+                            if (manualIssueForm.productionOrderId) {
+                              setManualIssueForm((prev) => ({
+                                ...prev,
+                                productionOrderId: "",
+                                salesOrderId: "",
+                              }));
+                              setPoBOMItems([]);
+                            }
+                          }}
+                          placeholder="Search PRO-00001 or SO-00005..."
+                          className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-800 transition-all"
+                        />
+                        {poSearchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPoSearchTerm("");
+                              setIsPoDropdownOpen(false);
+                              setManualIssueForm((prev) => ({
+                                ...prev,
+                                productionOrderId: "",
+                                salesOrderId: "",
+                              }));
+                              setPoBOMItems([]);
+                            }}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 bg-transparent border-none cursor-pointer"
+                          >
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+
+                      {isPoDropdownOpen && (
+                        <div className="mt-1 max-h-48 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100 z-30">
+                          {filteredProductionOrders.length > 0 ? (
+                            filteredProductionOrders.map((po) => {
+                              const label = `${po.productionOrderNo}${
+                                po.salesOrder?.orderRef
+                                  ? ` - ${po.salesOrder.orderRef}`
+                                  : ""
+                              }`;
+                              return (
+                                <button
+                                  key={po._id}
+                                  type="button"
+                                  onClick={() => {
+                                    setPoSearchTerm(label);
+                                    setIsPoDropdownOpen(false);
+                                    handleProductionOrderChange(po._id);
+                                  }}
+                                  className="w-full px-3.5 py-2.5 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                                >
+                                  <span className="font-bold text-slate-800">
+                                    {label}
+                                  </span>
+                                  {po.salesOrder?.buyerName && (
+                                    <span className="text-slate-400">
+                                      {po.salesOrder.buyerName}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="px-3.5 py-3 text-xs text-slate-400 italic">
+                              No pending production orders found.
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 

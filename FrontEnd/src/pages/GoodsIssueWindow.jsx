@@ -98,7 +98,10 @@ const GoodsIssueWindow = () => {
   const firstItem = issueItems[0] || {};
 
   const displayDocNo =
-    issueData.issueNo || `GI${issueData._id?.slice(-6).toUpperCase()}`;
+    issueData.issueNo ||
+    `${isSupplierReturn ? "RET" : "GI"}-${String(issueData._id || "")
+      .slice(-5)
+      .toUpperCase()}`;
 
   const docDate = issueData.dateIssued
     ? new Date(issueData.dateIssued).toISOString().split("T")[0]
@@ -209,7 +212,7 @@ const GoodsIssueWindow = () => {
                   <td className="p-3 text-slate-600">
                     {row.color?.name || row.color?.colorName || "Default"}
                   </td>
-                  <td className="p-3 text-center">{row.size || "M"}</td>
+                  <td className="p-3 text-center">{row.size || "-"}</td>
                   <td className="p-3 text-center">{row.uom || "Pcs"}</td>
                   <td className="p-3 text-right font-bold text-slate-900 tabular-nums">
                     {Number(row.issuedQty ?? row.qty ?? 0).toLocaleString()}
@@ -322,7 +325,7 @@ const GoodsIssueWindow = () => {
                 </td>
                 <td className="p-3 px-4">
                   <span className="px-1.5 py-0.5 bg-slate-50 border border-slate-200 rounded text-[11px] font-semibold">
-                    {row.size || "M"}
+                    {row.size || "-"}
                   </span>
                 </td>
                 <td className="p-3 px-4 text-slate-400">{row.uom || "Pcs"}</td>
