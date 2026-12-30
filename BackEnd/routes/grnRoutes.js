@@ -29,7 +29,41 @@ try {
   SalesInvoice = null;
 }
 
-// 1. GET ALL GRN RECORDS
+const GRN_PREFIX = "GRN-";
+const GRN_PAD = 5;
+
+const parseGrnSeq = (val) => {
+  const match = String(val || "").match(/^GRN-(\d+)$/i);
+  if (!match) return null;
+  const n = parseInt(match[1], 10);
+  return Number.isNaN(n) ? null : n;
+};
+
+const generateGrnNo = async () => {
+  const docs = await GRN.find({ grnNo: { $regex: /^GRN-\d+$/i } })
+    .select("grnNo")
+    .lean();
+
+  let maxSeq = 0;
+  for (const d of docs) {
+    const n = parseGrnSeq(d.grnNo);
+    if (n !== null && n > maxSeq) maxSeq = n;
+  }
+
+  return `${GRN_PREFIX}${String(maxSeq + 1).padStart(GRN_PAD, "0")}`;
+};
+
+const extractObjectId = (val) => {
+  if (!val) return null;
+  if (typeof val === "object") {
+    val = val._id || val.materialId || val.id || null;
+  }
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim();
+  return mongoose.Types.ObjectId.isValid(trimmed) ? trimmed : null;
+};
+
+// 1. GET ALL GRN RECORDS (auto-backfill non-standard GRN numbers to GRN-00001)
 router.get("/", async (req, res) => {
   try {
     const grnList = await GRN.find()
@@ -49,6 +83,31 @@ router.get("/", async (req, res) => {
       .populate("items.storeLocation", "warehouseName warehouseCode")
       .populate("workflowTemplate")
       .sort({ createdAt: -1 });
+
+    // Keep chronological sequence when backfilling legacy GRN numbers
+    const existing = await GRN.find({ grnNo: { $regex: /^GRN-\d{5}$/i } })
+      .select("grnNo")
+      .lean();
+
+    let maxSeq = 0;
+    for (const row of existing) {
+      const n = parseGrnSeq(row.grnNo);
+      if (n !== null && n > maxSeq) maxSeq = n;
+    }
+
+    const ascDocs = [...grnList].sort(
+      (a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0),
+    );
+    for (const g of ascDocs) {
+      if (!g.grnNo || !/^GRN-\d{5}$/i.test(g.grnNo)) {
+        maxSeq += 1;
+        g.grnNo = `${GRN_PREFIX}${String(maxSeq).padStart(GRN_PAD, "0")}`;
+        await GRN.updateOne({ _id: g._id }, { $set: { grnNo: g.grnNo } }).catch(
+          () => {},
+        );
+      }
+    }
+
     res.json(grnList || []);
   } catch (err) {
     console.error("GRN GET Error:", err.message);
@@ -136,7 +195,10 @@ router.get("/completed-invoices", async (req, res) => {
     const invs = await SalesInvoice.find({ status: "Completed" })
       .populate("salesOrder", "orderRef buyerName")
       .populate("warehouse", "warehouseName warehouseCode")
-      .populate("items.finishedGood", "itemName itemCode uom unitCost unitPrice")
+      .populate(
+        "items.finishedGood",
+        "itemName itemCode uom unitCost unitPrice",
+      )
       .populate("items.color", "colorName name code")
       .sort({ createdAt: -1 })
       .lean();
@@ -190,62 +252,76 @@ router.post("/save", async (req, res) => {
     remarks,
     createdBy,
     status,
+    storeLocation,
     globalWarehouse,
     workflowTemplate,
   } = req.body;
 
-  const workflowTemplateId = mongoose.Types.ObjectId.isValid(workflowTemplate)
-    ? new mongoose.Types.ObjectId(workflowTemplate)
+  const workflowTemplateId = extractObjectId(workflowTemplate)
+    ? new mongoose.Types.ObjectId(extractObjectId(workflowTemplate))
     : null;
 
   try {
     let grnDoc = null;
     const wasAlreadyCompleted = false;
 
-    const formattedItems = items
-      ? items
-          .map((item) => ({
-            material: mongoose.Types.ObjectId.isValid(
-              item.material?._id || item.material,
-            )
-              ? new mongoose.Types.ObjectId(item.material?._id || item.material)
-              : null,
-            color: mongoose.Types.ObjectId.isValid(
-              item.color?._id || item.color,
-            )
-              ? new mongoose.Types.ObjectId(item.color?._id || item.color)
-              : null,
-            uom: item.uom || "Pcs",
-            receivedQty: Number(item.receivedQty || 0),
-            unitPrice: Number(item.unitPrice || 0),
-            totalPrice: Number(item.totalPrice || 0),
-            storeLocation: mongoose.Types.ObjectId.isValid(
-              item.storeLocation?._id || item.storeLocation,
-            )
-              ? new mongoose.Types.ObjectId(
-                  item.storeLocation?._id || item.storeLocation,
-                )
-              : mongoose.Types.ObjectId.isValid(globalWarehouse)
-                ? new mongoose.Types.ObjectId(globalWarehouse)
-                : null,
-          }))
-          .filter((item) => item.material !== null)
-      : [];
+    const fallbackStoreId =
+      extractObjectId(storeLocation) || extractObjectId(globalWarehouse);
 
-    const grnTypeId = mongoose.Types.ObjectId.isValid(grnType)
-      ? new mongoose.Types.ObjectId(grnType)
+    const rawItems = Array.isArray(items) ? items : [];
+    const formattedItems = rawItems
+      .map((item) => {
+        const matId = extractObjectId(item?.material || item?.materialId);
+        const colId = extractObjectId(item?.color || item?.colorId);
+        const storeId = extractObjectId(item?.storeLocation) || fallbackStoreId;
+
+        const qty = Number(item?.receivedQty ?? item?.qty ?? 0);
+        const price = Number(item?.unitPrice ?? 0);
+        const total =
+          item?.totalPrice !== undefined && item?.totalPrice !== null
+            ? Number(item.totalPrice)
+            : qty * price;
+
+        return {
+          material: matId ? new mongoose.Types.ObjectId(matId) : null,
+          color: colId ? new mongoose.Types.ObjectId(colId) : null,
+          uom: item?.uom || "Pcs",
+          orderedQty: Number(item?.orderedQty || 0),
+          receivedQty: qty,
+          unitPrice: price,
+          totalPrice: total,
+          storeLocation: storeId ? new mongoose.Types.ObjectId(storeId) : null,
+        };
+      })
+      .filter((item) => item.material !== null);
+
+    if (rawItems.length > 0 && formattedItems.length === 0) {
+      return res.status(400).json({
+        message:
+          "Invalid item material IDs received. Please re-select items before saving.",
+      });
+    }
+
+    if (formattedItems.some((item) => !item.storeLocation)) {
+      return res.status(400).json({
+        message: "Warehouse (storeLocation) is required for every GRN item.",
+      });
+    }
+
+    const grnTypeId = extractObjectId(grnType)
+      ? new mongoose.Types.ObjectId(extractObjectId(grnType))
       : null;
-    const poId = mongoose.Types.ObjectId.isValid(purchaseOrder)
-      ? new mongoose.Types.ObjectId(purchaseOrder)
+    const poId = extractObjectId(purchaseOrder)
+      ? new mongoose.Types.ObjectId(extractObjectId(purchaseOrder))
       : null;
-    const issuingId = mongoose.Types.ObjectId.isValid(materialIssuing)
-      ? new mongoose.Types.ObjectId(materialIssuing)
+    const issuingId = extractObjectId(materialIssuing)
+      ? new mongoose.Types.ObjectId(extractObjectId(materialIssuing))
       : null;
-    const salesInvoiceId = mongoose.Types.ObjectId.isValid(salesInvoice)
-      ? new mongoose.Types.ObjectId(salesInvoice)
+    const salesInvoiceId = extractObjectId(salesInvoice)
+      ? new mongoose.Types.ObjectId(extractObjectId(salesInvoice))
       : null;
-    const supplierId = mongoose.Types.ObjectId.isValid(supplier)
-      ? new mongoose.Types.ObjectId(supplier)
+    const supplierId = extractObjectId(supplier)
+      ? new mongoose.Types.ObjectId(extractObjectId(supplier))
       : null;
 
     if (!grnTypeId) {
@@ -261,14 +337,51 @@ router.post("/save", async (req, res) => {
           .json({ message: "At least one item is required." });
       }
       for (let item of formattedItems) {
-        if (!item.color || !item.storeLocation) {
+        if (status === "Completed" && !item.storeLocation) {
           return res.status(400).json({
             message:
-              "Color shade and Store location are required before submitting/completing GRN.",
+              "Store location (warehouse) is required before completing GRN.",
+          });
+        }
+
+        const matDoc =
+          (await Material.findById(item.material)
+            .select("colors sizes sizeVariants")
+            .lean()) ||
+          (await FinishedGood.findById(item.material)
+            .select("colors sizes sizeVariants")
+            .lean());
+
+        const hasColors =
+          Array.isArray(matDoc?.colors) && matDoc.colors.length > 0;
+        const hasSizes =
+          (Array.isArray(matDoc?.sizes) && matDoc.sizes.length > 0) ||
+          (Array.isArray(matDoc?.sizeVariants) &&
+            matDoc.sizeVariants.length > 0);
+
+        if (hasColors && !item.color) {
+          return res.status(400).json({
+            message:
+              "Color shade is required for items that have color variants mapped.",
+          });
+        }
+
+        if (hasSizes && !item.size && !item.uom) {
+          return res.status(400).json({
+            message:
+              "Size is required for items that have size variants mapped.",
           });
         }
       }
     }
+
+    const computedGrandTotal =
+      formattedItems.length > 0
+        ? formattedItems.reduce(
+            (sum, it) => sum + Number(it.totalPrice || 0),
+            0,
+          )
+        : Number(grandTotal || 0);
 
     let previousStatus = null;
     if (grnId && mongoose.Types.ObjectId.isValid(grnId)) {
@@ -284,34 +397,33 @@ router.post("/save", async (req, res) => {
         grnDoc = await GRN.findByIdAndUpdate(
           grnId,
           {
-            grnDate,
-            grnType: grnTypeId,
-            purchaseOrder: poId,
-            materialIssuing: issuingId,
-            salesInvoice: salesInvoiceId,
-            sourcePlanIds: Array.isArray(sourcePlanIds) ? sourcePlanIds : [],
-            supplier: supplierId,
-            invoiceNo,
-            vehicleNo,
-            items: formattedItems,
-            grandTotal: Number(grandTotal || 0),
-            remarks,
-            status: status || "Draft",
-            workflowTemplate: workflowTemplateId,
+            $set: {
+              grnDate,
+              grnType: grnTypeId,
+              purchaseOrder: poId,
+              materialIssuing: issuingId,
+              salesInvoice: salesInvoiceId,
+              sourcePlanIds: Array.isArray(sourcePlanIds) ? sourcePlanIds : [],
+              supplier: supplierId,
+              invoiceNo,
+              vehicleNo,
+              items: formattedItems,
+              grandTotal: Number(computedGrandTotal),
+              remarks,
+              status: status || "Draft",
+              workflowTemplate: workflowTemplateId,
+            },
           },
           { new: true, runValidators: true },
+        ).populate(
+          "items.material",
+          "materialName materialCode itemName itemCode colors uom",
         );
       }
     }
 
     if (!grnDoc) {
-      const count = await GRN.countDocuments();
-      const dateStr = new Date()
-        .toISOString()
-        .split("T")[0]
-        .replace(/-/g, "")
-        .slice(2);
-      const generatedGrnNo = `GRN-${dateStr}-${(count + 1).toString().padStart(4, "0")}`;
+      const generatedGrnNo = await generateGrnNo();
 
       grnDoc = new GRN({
         grnNo: generatedGrnNo,
@@ -325,7 +437,7 @@ router.post("/save", async (req, res) => {
         invoiceNo: invoiceNo || "N/A",
         vehicleNo,
         items: formattedItems,
-        grandTotal: Number(grandTotal || 0),
+        grandTotal: Number(computedGrandTotal),
         remarks,
         status: status || "Draft",
         createdBy: createdBy || "SYSTEM",
@@ -356,7 +468,7 @@ router.post("/save", async (req, res) => {
         documentType: "GRN",
         docId: grnDoc._id,
         docNo: grnDoc.grnNo,
-        requestedBy: createdBy || "ADMIN",
+        requestedBy: createdBy,
         approver: approverName,
         date: grnDoc.grnDate,
         summary: `GRN / Return (${grnDoc.invoiceNo || "N/A"}) - Total: LKR ${Number(grnDoc.grandTotal || 0).toLocaleString()}`,
@@ -388,14 +500,20 @@ router.put("/:id/approval", async (req, res) => {
       return res.status(404).json({ message: "GRN record not found." });
     }
     if (grn.status !== "Pending Approval") {
-      return res
-        .status(400)
-        .json({
-          message: "Only Pending Approval GRNs can be approved or rejected.",
-        });
+      return res.status(400).json({
+        message: "Only Pending Approval GRNs can be approved or rejected.",
+      });
     }
 
     if (action === "approve") {
+      const missingStore = (grn.items || []).some((it) => !it.storeLocation);
+      if (missingStore) {
+        return res.status(400).json({
+          message:
+            "Store location (warehouse) is required on all items before completing GRN.",
+        });
+      }
+
       grn.status = "Completed";
       grn.approvedBy = approvedBy || "ADMIN";
       grn.approvedAt = new Date();

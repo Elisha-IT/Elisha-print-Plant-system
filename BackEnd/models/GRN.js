@@ -33,6 +33,8 @@ const GRNSchema = new mongoose.Schema({
     remarks: { type: String },
 
      workflowTemplate: { type: mongoose.Schema.Types.ObjectId, ref: 'Workflow',default:null },
+     
+     sourcePlanIds: [{ type: String }],
 
     status: {
         type: String,

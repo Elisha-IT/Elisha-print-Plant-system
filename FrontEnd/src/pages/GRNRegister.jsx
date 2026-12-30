@@ -11,6 +11,7 @@ import {
   Trash2,
   Send,
   RotateCcw,
+  RefreshCw,
 } from "lucide-react";
 import API from "../api/axiosInstance";
 import PrintDocHeader from "../components/PrintDocHeader";
@@ -75,7 +76,10 @@ const GRNRegister = () => {
   const formatPoSerial = (po, fallbackId = "") => {
     if (po?.poNo && /^PO-\d+$/i.test(po.poNo)) return po.poNo;
     const rawId = po?._id || fallbackId;
-    const tail = String(rawId || "").slice(-5).toUpperCase() || "00001";
+    const tail =
+      String(rawId || "")
+        .slice(-5)
+        .toUpperCase() || "00001";
     return `PO-${tail}`;
   };
 
@@ -93,7 +97,6 @@ const GRNRegister = () => {
     return uomVal;
   };
 
-  // Safe workflow label resolver so dropdown option is never blank
   const getWorkflowLabel = (wf) => {
     if (!wf) return "Workflow";
     return (
@@ -107,6 +110,14 @@ const GRNRegister = () => {
         .slice(-6)
         .toUpperCase()})`
     );
+  };
+
+  const materialHasMappedColors = (materialId) => {
+    if (!materialId) return false;
+    const mat = searchableItems.find(
+      (m) => String(m._id) === String(materialId),
+    );
+    return Array.isArray(mat?.colors) && mat.colors.length > 0;
   };
 
   useEffect(() => {
@@ -238,8 +249,7 @@ const GRNRegister = () => {
     for (const g of grnList) {
       if (g.status === "Draft") continue;
       if (
-        String(g.purchaseOrder?._id || g.purchaseOrder || "") !==
-        String(po._id)
+        String(g.purchaseOrder?._id || g.purchaseOrder || "") !== String(po._id)
       )
         continue;
       for (const gi of g.items || []) {
@@ -270,8 +280,7 @@ const GRNRegister = () => {
     for (const g of grnList) {
       if (g.status === "Draft") continue;
       if (
-        String(g.salesInvoice?._id || g.salesInvoice || "") !==
-        String(inv._id)
+        String(g.salesInvoice?._id || g.salesInvoice || "") !== String(inv._id)
       )
         continue;
       for (const gi of g.items || []) {
@@ -485,39 +494,68 @@ const GRNRegister = () => {
     setActiveCreatedBy(grn.createdBy || currentUsername);
 
     const warehouseId =
-      grn.items?.[0]?.storeLocation?._id || grn.items?.[0]?.storeLocation || "";
+      grn.items?.[0]?.storeLocation?._id ||
+      grn.items?.[0]?.storeLocation ||
+      grn.globalWarehouse ||
+      "";
     const poId = grn.purchaseOrder?._id || grn.purchaseOrder || "";
 
     setForm({
-      grnDate: grn.grnDate,
+      grnDate: grn.grnDate || new Date().toISOString().split("T")[0],
       grnType: grn.grnType?._id || grn.grnType || "",
       purchaseOrder: poId,
       materialIssuing: grn.materialIssuing?._id || grn.materialIssuing || "",
       salesInvoice: grn.salesInvoice?._id || grn.salesInvoice || "",
-      printPlanIds: grn.sourcePlanIds || [],
+      printPlanIds: Array.isArray(grn.sourcePlanIds) ? grn.sourcePlanIds : [],
       supplier: grn.supplier?._id || grn.supplier || "",
-      invoiceNo: grn.invoiceNo,
-      vehicleNo: grn.vehicleNo,
-      remarks: grn.remarks,
+      invoiceNo: grn.invoiceNo || "",
+      vehicleNo: grn.vehicleNo || "",
+      remarks: grn.remarks || "",
       globalWarehouse: warehouseId,
       workflowTemplate: grn.workflowTemplate?._id || grn.workflowTemplate || "",
     });
 
-    if (grn.items && grn.items.length > 0) {
+    if (Array.isArray(grn.items) && grn.items.length > 0) {
       setItems(
         grn.items.map((item) => {
-          const matId = item.material?._id || item.material;
-          const matchedObj = searchableItems.find((m) => m._id === matId);
+          const matObj =
+            item.material && typeof item.material === "object"
+              ? item.material
+              : null;
+          const matId = matObj
+            ? String(matObj._id)
+            : String(item.material || "");
+          const matchedObj = searchableItems.find(
+            (m) => String(m._id) === matId,
+          );
+
+          const code =
+            matObj?.materialCode ||
+            matObj?.itemCode ||
+            matchedObj?.itemCode ||
+            "";
+          const name =
+            matObj?.materialName ||
+            matObj?.itemName ||
+            matchedObj?.itemName ||
+            item.materialName ||
+            "";
+
+          const qty = Number(item.receivedQty || 0);
+          const unitPrice = Number(item.unitPrice || 0);
+
           return {
             ...item,
             material: matId,
-            color: item.color?._id || item.color || "",
-            uom: resolveUomLabel(item.uom || matchedObj?.uom),
-            storeLocation:
+            color: String(item.color?._id || item.color || ""),
+            uom: resolveUomLabel(item.uom || matObj?.uom || matchedObj?.uom),
+            receivedQty: qty,
+            unitPrice,
+            totalPrice: Number(item.totalPrice ?? qty * unitPrice),
+            storeLocation: String(
               item.storeLocation?._id || item.storeLocation || warehouseId,
-            searchQuery: matchedObj
-              ? `[${matchedObj.itemCode}] ${matchedObj.itemName}`
-              : "",
+            ),
+            searchQuery: code ? `[${code}] ${name}` : name || matId,
           };
         }),
       );
@@ -543,6 +581,20 @@ const GRNRegister = () => {
       setIsListView(false);
       setIsGridExpanded(true);
     }
+  };
+
+  const handleReloadPoBalance = () => {
+    if (activeStatus !== "Draft" || !form.purchaseOrder) return;
+    const poLines = buildPoBalanceLines(
+      form.purchaseOrder,
+      form.globalWarehouse,
+      grnId,
+    );
+    if (poLines.length === 0) {
+      alert("No remaining PO balance items found.");
+      return;
+    }
+    setItems(poLines);
   };
 
   const handleProceedToMaterialGrid = async (e) => {
@@ -579,7 +631,10 @@ const GRNRegister = () => {
       };
 
       const res = await API.post("/grn/save", initialPayload);
-      if (res.data && res.data._id) setGrnId(res.data._id);
+      if (res.data && res.data._id) {
+        setGrnId(res.data._id);
+        setActiveStatus(res.data.status || "Draft");
+      }
 
       let initialLines = [];
 
@@ -618,8 +673,7 @@ const GRNRegister = () => {
 
             const colId = String(it.color?._id || it.color || "");
             const invQty = Number(it.qty || 0);
-            const alreadyReturned =
-              returnedMap.get(`${fgId}__${colId}`) || 0;
+            const alreadyReturned = returnedMap.get(`${fgId}__${colId}`) || 0;
             const remainingQty = Math.max(0, invQty - alreadyReturned);
             if (remainingQty <= 0) return null;
 
@@ -679,7 +733,11 @@ const GRNRegister = () => {
               if (!matId) return null;
 
               const colId = String(
-                line.color?._id || line.color || gi.color?._id || gi.color || "",
+                line.color?._id ||
+                  line.color ||
+                  gi.color?._id ||
+                  gi.color ||
+                  "",
               );
               const issuedQty = Number(line.issuedQty ?? line.qty ?? 0);
               const alreadyReturned =
@@ -858,6 +916,27 @@ const GRNRegister = () => {
     setItems(updatedItems);
   };
 
+  const handleRemoveItemRow = (index) => {
+    if (activeStatus !== "Draft") return;
+    setItems((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      if (next.length > 0) return next;
+      return [
+        {
+          material: "",
+          color: "",
+          uom: "Pcs",
+          receivedQty: 0,
+          unitPrice: 0,
+          totalPrice: 0,
+          storeLocation: form.globalWarehouse || "",
+          searchQuery: "",
+        },
+      ];
+    });
+    setOpenDropdownRow(null);
+  };
+
   const getFilteredColorsForMaterial = (materialId) => {
     if (!materialId) return [];
     const selectedMat = searchableItems.find((m) => m._id === materialId);
@@ -875,18 +954,61 @@ const GRNRegister = () => {
   );
 
   const handlePostGRN = async (targetStatus) => {
-    const validItems = items.filter(
-      (i) => (i.material?._id || i.material) !== "",
-    );
+    const resolveMaterialId = (it) => {
+      const raw = it?.material?._id || it?.material || it?.materialId || "";
+      const str = String(raw || "").trim();
+      if (isObjectId(str)) return str;
+
+      const q = String(it?.searchQuery || it?.materialName || "")
+        .trim()
+        .toLowerCase();
+      if (!q) return "";
+      const codeMatch = q.match(/^\[([^\]]+)\]/);
+      const code = codeMatch ? codeMatch[1].trim().toLowerCase() : "";
+
+      const matched = searchableItems.find((m) => {
+        const mCode = String(m.itemCode || "").trim().toLowerCase();
+        const mName = String(m.itemName || "").trim().toLowerCase();
+        if (code && mCode === code) return true;
+        return mName && (q === mName || q.includes(mName));
+      });
+
+      return matched?._id ? String(matched._id) : "";
+    };
+
+    const normalizedItems = items.map((it) => {
+      const matId = resolveMaterialId(it);
+      const colRaw = it?.color?._id || it?.color || "";
+      const colId = isObjectId(String(colRaw)) ? String(colRaw) : null;
+      const qty = Number(it?.receivedQty ?? it?.qty ?? 0);
+      const price = Number(it?.unitPrice ?? 0);
+      const total =
+        it?.totalPrice !== undefined && it?.totalPrice !== null
+          ? Number(it.totalPrice)
+          : qty * price;
+
+      return {
+        material: matId,
+        color: colId,
+        uom: it?.uom || "Pcs",
+        receivedQty: qty,
+        unitPrice: price,
+        totalPrice: total,
+        storeLocation: it?.storeLocation || form.globalWarehouse || null,
+        sourcePlanId: it?.sourcePlanId || null,
+      };
+    });
+
+    const validItems = normalizedItems.filter((i) => Boolean(i.material));
 
     if (targetStatus !== "Draft" && validItems.length === 0) {
-      alert("Please add at least one valid item.");
+      alert("Please keep at least one valid line item before submitting.");
       return;
     }
 
     if (targetStatus === "Pending Approval" || targetStatus === "Completed") {
       const missingColorIdx = validItems.findIndex(
-        (i) => !(i.color?._id || i.color),
+        (i) => materialHasMappedColors(i.material) && !i.color,
       );
       if (missingColorIdx !== -1) {
         alert(
@@ -916,7 +1038,12 @@ const GRNRegister = () => {
 
     try {
       setSubmitting(true);
-      await API.post("/grn/save", {
+      const computedGrandTotal = validItems.reduce(
+        (s, i) => s + Number(i.totalPrice || 0),
+        0,
+      );
+
+      const res = await API.post("/grn/save", {
         grnId,
         grnDate: form.grnDate,
         grnType: form.grnType,
@@ -930,20 +1057,23 @@ const GRNRegister = () => {
         remarks: form.remarks,
         globalWarehouse: form.globalWarehouse,
         workflowTemplate: form.workflowTemplate || null,
-        items: validItems.map((it) => ({
-          material: it.material?._id || it.material,
-          color: it.color?._id || it.color || null,
-          uom: it.uom || "Pcs",
-          receivedQty: Number(it.receivedQty || 0),
-          unitPrice: Number(it.unitPrice || 0),
-          totalPrice: Number(it.totalPrice || 0),
-          storeLocation: it.storeLocation || form.globalWarehouse,
-          sourcePlanId: it.sourcePlanId || null,
-        })),
-        grandTotal: Number(grandTotal),
+        items: validItems,
+        grandTotal: Number(computedGrandTotal),
         status: targetStatus,
         createdBy: activeCreatedBy || currentUsername,
       });
+
+      if (res.data?._id) {
+        setGrnId(res.data._id);
+        setActiveStatus(res.data.status || targetStatus);
+        setGrnList((prev) =>
+          prev.map((g) =>
+            String(g._id) === String(res.data._id)
+              ? { ...g, ...res.data, items: res.data.items ?? validItems }
+              : g,
+          ),
+        );
+      }
 
       alert(`GRN saved as ${targetStatus}!`);
       resetViews();
@@ -1238,7 +1368,9 @@ const GRNRegister = () => {
                           const displayNo = formatPoSerial(po).toLowerCase();
                           return (
                             displayNo.includes(s) ||
-                            String(po._id || "").toLowerCase().includes(s) ||
+                            String(po._id || "")
+                              .toLowerCase()
+                              .includes(s) ||
                             (po.supplierName || "").toLowerCase().includes(s)
                           );
                         })
@@ -1665,11 +1797,14 @@ const GRNRegister = () => {
                   <tr>
                     <th className="py-3 px-4">#</th>
                     <th className="py-3 px-4 w-1/3">Item</th>
-                    <th className="py-3 px-4 w-1/4">Color *</th>
+                    <th className="py-3 px-4 w-1/4">Color</th>
                     <th className="py-3 px-4 text-center">UOM</th>
                     <th className="py-3 px-4 text-right">Qty</th>
                     <th className="py-3 px-4 text-right">Unit Cost</th>
                     <th className="py-3 px-4 text-right">Total</th>
+                    {activeStatus === "Draft" && (
+                      <th className="py-3 px-4 w-12 text-center"></th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y font-medium text-slate-700">
@@ -1677,6 +1812,7 @@ const GRNRegister = () => {
                     const filteredColors = getFilteredColorsForMaterial(
                       row.material,
                     );
+                    const hasMappedColors = materialHasMappedColors(row.material);
                     const matchedItems = searchableItems.filter(
                       (m) =>
                         !row.searchQuery?.trim() ||
@@ -1732,6 +1868,7 @@ const GRNRegister = () => {
                         </td>
                         <td className="py-2.5 px-4">
                           <select
+                            disabled={!hasMappedColors}
                             value={row.color?._id || row.color}
                             onChange={(e) =>
                               handleItemRowChange(
@@ -1740,9 +1877,13 @@ const GRNRegister = () => {
                                 e.target.value,
                               )
                             }
-                            className="w-full px-2 py-1.5 bg-slate-50 border rounded text-xs font-semibold"
+                            className="w-full px-2 py-1.5 bg-slate-50 border rounded text-xs font-semibold disabled:opacity-60"
                           >
-                            <option value="">Select Shade / Color</option>
+                            <option value="">
+                              {hasMappedColors
+                                ? "Select Shade / Color"
+                                : "No Color Mapped"}
+                            </option>
                             {filteredColors.map((c) => (
                               <option key={c._id} value={c._id}>
                                 {c.colorName || c.name}
@@ -1784,6 +1925,18 @@ const GRNRegister = () => {
                         <td className="py-2.5 px-4 text-right font-bold text-xs">
                           {(row.totalPrice || 0).toLocaleString()}
                         </td>
+                        {activeStatus === "Draft" && (
+                          <td className="py-2.5 px-4 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItemRow(index)}
+                              title="Remove item line"
+                              className="p-1 text-slate-400 hover:text-rose-600 bg-transparent border-none cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1799,6 +1952,16 @@ const GRNRegister = () => {
               <div className="flex gap-2">
                 {activeStatus === "Draft" && (
                   <>
+                    {form.purchaseOrder && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleReloadPoBalance}
+                        className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw size={13} /> Reload PO Balance
+                      </button>
+                    )}
                     {grnId && (
                       <button
                         type="button"
