@@ -182,7 +182,7 @@ router.post("/save", async (req, res) => {
 
     if (!invoice) {
       const invoiceNo = await generateInvoiceNo(invoiceDate);
-      iinvoice = new SalesInvoice({
+      invoice = new SalesInvoice({
         invoiceNo,
         invoiceDate: invoiceDate || new Date().toISOString().split("T")[0],
         salesOrder: salesOrder || null,
@@ -203,25 +203,92 @@ router.post("/save", async (req, res) => {
     await invoice.save();
 
     // Deduct Finished Goods stock only once when transitioning to Completed
-    if (targetStatus === "Completed" && !wasAlreadyCompleted) {
-      for (const line of validItems) {
-        const stockQuery = {
-          warehouse: new mongoose.Types.ObjectId(warehouse),
-          $or: [
-            { material: new mongoose.Types.ObjectId(line.finishedGood) },
-            { finishedGood: new mongoose.Types.ObjectId(line.finishedGood) },
-          ],
-        };
+    if (targetStatus === "Completed" && !invoice.stockDeducted) {
+      const applied = [];
 
-        if (line.color && mongoose.Types.ObjectId.isValid(line.color)) {
-          stockQuery.color = new mongoose.Types.ObjectId(line.color);
+      const rollbackStock = async () => {
+        for (const entry of applied.reverse()) {
+          const doc = await Stock.findById(entry.stockId).catch(() => null);
+          if (!doc) continue;
+          const restored = Number(
+            (Number(doc.qty ?? doc.balanceQty ?? 0) + entry.taken).toFixed(6),
+          );
+          doc.qty = restored;
+          if ("balanceQty" in doc || doc.balanceQty !== undefined) {
+            doc.balanceQty = restored;
+          }
+          await doc.save().catch(() => {});
+        }
+      };
+
+      try {
+        const whId = new mongoose.Types.ObjectId(warehouse);
+
+        for (const line of validItems) {
+          const fgId = new mongoose.Types.ObjectId(line.finishedGood);
+          const colorId =
+            line.color && mongoose.Types.ObjectId.isValid(line.color)
+              ? new mongoose.Types.ObjectId(line.color)
+              : null;
+
+          let remaining = Number(line.qty || 0);
+          if (remaining <= 0) continue;
+
+          // 1. Exact match (warehouse + FG/material + color when present)
+          const exactQuery = {
+            warehouse: whId,
+            $or: [{ material: fgId }, { finishedGood: fgId }],
+          };
+          if (colorId) exactQuery.color = colorId;
+
+          let stockDocs = await Stock.find(exactQuery).sort({ createdAt: 1 });
+
+          // 2. Fallback: match warehouse + FG/material (color: null / any color)
+          if (stockDocs.length === 0) {
+            stockDocs = await Stock.find({
+              warehouse: whId,
+              $or: [{ material: fgId }, { finishedGood: fgId }],
+            }).sort({ createdAt: 1 });
+          }
+
+          for (const s of stockDocs) {
+            if (remaining <= 0) break;
+            const currentQty = Number(s.balanceQty ?? s.qty ?? 0);
+            if (currentQty <= 0) continue;
+
+            const take = Math.min(currentQty, remaining);
+            const nextQty = Number((currentQty - take).toFixed(6));
+
+            s.qty = nextQty;
+            if ("balanceQty" in s || s.balanceQty !== undefined) {
+              s.balanceQty = nextQty;
+            }
+            await s.save();
+
+            applied.push({ stockId: s._id, taken: take });
+            remaining = Number((remaining - take).toFixed(6));
+          }
+
+          if (remaining > 0) {
+            const err = new Error(
+              `Insufficient FG stock for "${line.itemName || line.finishedGood}" (short by ${remaining})`,
+            );
+            err.statusCode = 400;
+            throw err;
+          }
         }
 
-        await Stock.findOneAndUpdate(
-          stockQuery,
-          { $inc: { qty: -Number(line.qty || 0) } },
-          { new: true },
-        );
+        invoice.stockDeducted = true;
+        await invoice.save();
+      } catch (stockErr) {
+        await rollbackStock();
+        // Revert draft if it was newly completed and stock deduction failed
+        invoice.status = "Draft";
+        invoice.stockDeducted = false;
+        await invoice.save().catch(() => {});
+        return res
+          .status(stockErr.statusCode || 400)
+          .json({ message: stockErr.message });
       }
     }
 

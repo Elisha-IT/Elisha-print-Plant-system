@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
 const PrintDailyPlanSchema = new mongoose.Schema(
   {
@@ -8,18 +8,23 @@ const PrintDailyPlanSchema = new mongoose.Schema(
     },
     productionGroup: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "ProductionGroup",
+      ref: 'ProductionGroup',
       required: true,
     },
     salesOrder: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "SalesOrder",
+      ref: 'SalesOrder',
       required: true,
     },
     productionOrder: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "ProductionOrder",
+      ref: 'ProductionOrder',
       default: null,
+    },
+    salesOrderLineId: {
+      type: String,
+      trim: true,
+      default: '',
     },
     styleRef: {
       type: String,
@@ -32,31 +37,50 @@ const PrintDailyPlanSchema = new mongoose.Schema(
     },
     shift: {
       type: String,
-      enum: ["Day", "Night"],
-      default: "Day",
+      enum: ['Day', 'Night'],
+      default: 'Day',
     },
     material: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "FinishedGood",
+      ref: 'FinishedGood',
       default: null,
     },
     color: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "Color",
+      ref: 'Color',
       default: null,
     },
-    size: { type: String, trim: true, default: "" },
+    size: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     status: {
       type: String,
-      enum: ["Planned", "In-Progress", "Completed"],
-      default: "Planned",
+      enum: ['Planned', 'In-Progress', 'Completed'],
+      default: 'Planned',
+    },
+    qcStatus: {
+      type: String,
+      enum: ['Pending QC', 'QC Done'],
+      default: 'Pending QC',
+    },
+    grnStatus: {
+      type: String,
+      enum: ['None', 'Pending', 'Posted'],
+      default: 'None',
+    },
+    carriedFromPlan: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PrintDailyPlan',
+      default: null,
     },
     remarks: {
       type: String,
       trim: true,
     },
   },
-  { timestamps: true },
+  { timestamps: true }
 );
 
-module.exports = mongoose.model("PrintDailyPlan", PrintDailyPlanSchema);
+module.exports = mongoose.model('PrintDailyPlan', PrintDailyPlanSchema);

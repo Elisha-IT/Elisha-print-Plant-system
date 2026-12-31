@@ -81,6 +81,10 @@ const MaterialIssuing = () => {
   const [invSearchTerm, setInvSearchTerm] = useState("");
   const [invStatusFilter, setInvStatusFilter] = useState("All");
 
+  const [invSoSearchTerm, setInvSoSearchTerm] = useState("");
+  const [isInvSoDropdownOpen, setIsInvSoDropdownOpen] = useState(false);
+  const invSoDropdownRef = useRef(null);
+
   const [isInvModalOpen, setIsInvModalOpen] = useState(false);
   const [editingInvoiceId, setEditingInvoiceId] = useState(null);
   const [editingInvoiceStatus, setEditingInvoiceStatus] = useState("Draft");
@@ -128,13 +132,21 @@ const MaterialIssuing = () => {
       if (poDropdownRef.current && !poDropdownRef.current.contains(e.target)) {
         setIsPoDropdownOpen(false);
       }
+      if (
+        invSoDropdownRef.current &&
+        !invSoDropdownRef.current.contains(e.target)
+      ) {
+        setIsInvSoDropdownOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Already COMPLETED invoiced qty for a Sales Order (optionally per Finished Good)
-  const getInvoicedQtyForSo = (soId, fgId = null) => {
+  // Already COMPLETED invoiced qty for a Sales Order (optionally per Finished Good / itemCode)
+  const getInvoicedQtyForSo = (soId, fgId = null, itemCode = "") => {
+    const codeNorm = String(itemCode || "").trim().toLowerCase();
+
     return invoices
       .filter(
         (inv) =>
@@ -144,30 +156,48 @@ const MaterialIssuing = () => {
       .reduce((total, inv) => {
         const lineSum = (inv.items || [])
           .filter((it) => {
-            if (!fgId) return true;
+            if (!fgId && !codeNorm) return true;
             const itemFgId = String(
               it.finishedGood?._id || it.finishedGood || "",
             );
-            return itemFgId === String(fgId);
+            const itemCodeMatch =
+              codeNorm &&
+              String(it.itemCode || it.finishedGood?.itemCode || "")
+                .trim()
+                .toLowerCase() === codeNorm;
+            return (fgId && itemFgId === String(fgId)) || itemCodeMatch;
           })
           .reduce((s, it) => s + Number(it.qty || 0), 0);
         return total + lineSum;
       }, 0);
   };
 
-  // Live stock balance for a Finished Good / Material (optionally filtered by color & warehouse)
-  const getLiveStockQty = (itemId, colorId = null, warehouseId = null) => {
-    if (!itemId) return 0;
+  // Live stock balance for a Finished Good / Material (with itemCode fallback + warehouse/color filter)
+  const getLiveStockQty = (
+    itemId,
+    colorId = null,
+    warehouseId = null,
+    itemCode = "",
+  ) => {
+    const codeNorm = String(itemCode || "").trim().toLowerCase();
+    if (!itemId && !codeNorm) return 0;
+
     return stocks
       .filter((s) => {
-        const sItemId = String(
-          s.finishedGood?._id ||
-            s.finishedGood ||
-            s.material?._id ||
-            s.material ||
-            "",
-        );
-        if (sItemId !== String(itemId)) return false;
+        const sFgId = String(s.finishedGood?._id || s.finishedGood || "");
+        const sMatId = String(s.material?._id || s.material || "");
+        const sCode = String(
+          s.itemCode || s.finishedGood?.itemCode || s.material?.itemCode || "",
+        )
+          .trim()
+          .toLowerCase();
+
+        const matchesItem =
+          (itemId &&
+            (sFgId === String(itemId) || sMatId === String(itemId))) ||
+          (codeNorm && sCode && sCode === codeNorm);
+
+        if (!matchesItem) return false;
 
         if (colorId) {
           const sColId = String(s.color?._id || s.color || "");
@@ -355,48 +385,77 @@ const MaterialIssuing = () => {
     return Number(matchedStock?.unitPrice || 0);
   };
 
-  // Rule 5: Hide fully issued OR out-of-stock Sales Orders from dropdown
+  // Show Sales Orders that still have un-invoiced balance (even if status is Completed)
   const availableSalesOrders = salesOrders.filter((so) => {
+    const st = String(so.status || "").toLowerCase();
+    if (["cancelled", "delivered", "closed"].includes(st)) {
+      return false;
+    }
+
     const soItems = so.items || [];
     const totalSoQty = soItems.reduce(
-      (sum, it) => sum + Number(it.quantity || it.qty || 0),
+      (sum, it) => sum + Number(it.quantity ?? it.qty ?? 0),
       0,
     );
     if (totalSoQty <= 0) return false;
 
     const totalInvoiced = getInvoicedQtyForSo(so._id);
-    if (totalInvoiced >= totalSoQty) return false;
+    return totalInvoiced < totalSoQty;
+  });
 
-    const hasAvailableStock = soItems.some((si) => {
+  const filteredInvoiceSalesOrders = availableSalesOrders.filter((so) => {
+    const q = invSoSearchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (so.orderRef || "").toLowerCase().includes(q) ||
+      (so.buyerName || "").toLowerCase().includes(q)
+    );
+  });
+
+  const selectedInvoiceSo = salesOrders.find(
+    (s) => String(s._id) === String(invForm.salesOrder),
+  );
+
+  const getInvoiceSoSummary = (so) => {
+    if (!so) return null;
+    const orderQty = (so.items || []).reduce(
+      (sum, it) => sum + Number(it.quantity ?? it.qty ?? 0),
+      0,
+    );
+    const invoicedQty = getInvoicedQtyForSo(so._id);
+    const remainingQty = Math.max(0, orderQty - invoicedQty);
+
+    const liveStockQty = (so.items || []).reduce((sum, si) => {
       const fgId = String(
         si.finishedGood?._id || si.finishedGood || si.material?._id || "",
       );
-      const fgObj = finishedGoods.find(
-        (f) =>
-          String(f._id) === fgId ||
-          (si.itemCode &&
-            String(f.itemCode || "").toLowerCase() ===
-              String(si.itemCode).toLowerCase()),
+      const colId = String(si.color?._id || si.color || "");
+      return (
+        sum +
+        getLiveStockQty(
+          fgId,
+          colId || null,
+          invForm.warehouse || null,
+          si.itemCode || "",
+        )
       );
-      if (!fgObj) return false;
+    }, 0);
 
-      const soQty = Number(si.quantity || si.qty || 0);
-      const alreadyInvoiced = getInvoicedQtyForSo(so._id, fgObj._id);
-      const remainingQty = Math.max(0, soQty - alreadyInvoiced);
-      const liveStock = getLiveStockQty(fgObj._id);
+    return { orderQty, invoicedQty, remainingQty, liveStockQty };
+  };
 
-      return remainingQty > 0 && liveStock > 0;
-    });
-
-    return hasAvailableStock;
-  });
-
-  // Rules 3 & 4: Only allow items from the selected SO with remaining balance > 0
+  // Only allow items from the selected SO with remaining balance > 0
   const getAllowedItemsForInvoice = (soIdOverride = invForm.salesOrder) => {
     if (!soIdOverride) {
       return finishedGoods.map((fg) => ({
         ...fg,
         maxQty: null,
+        stockQty: getLiveStockQty(
+          fg._id,
+          null,
+          invForm.warehouse || null,
+          fg.itemCode || fg.code || "",
+        ),
         presetColorId: fg.color?._id || fg.color || "",
         minUnitPrice: getSystemUnitPrice(fg),
       }));
@@ -406,29 +465,51 @@ const MaterialIssuing = () => {
     if (!so || !Array.isArray(so.items)) return [];
 
     return so.items
-      .map((si) => {
+      .map((si, idx) => {
         const fgId = String(
           si.finishedGood?._id || si.finishedGood || si.material?._id || "",
         );
-        const fgObj = finishedGoods.find(
-          (f) =>
-            String(f._id) === fgId ||
-            (si.itemCode &&
-              String(f.itemCode || "").toLowerCase() ===
-                String(si.itemCode).toLowerCase()),
-        );
-        if (!fgObj) return null;
+        const codeNorm = String(si.itemCode || "").trim().toLowerCase();
 
-        const soQty = Number(si.quantity || si.qty || 0);
-        const alreadyInvoiced = getInvoicedQtyForSo(so._id, fgObj._id);
+        const fgObj =
+          finishedGoods.find(
+            (f) =>
+              String(f._id) === fgId ||
+              (codeNorm &&
+                String(f.itemCode || f.code || "").trim().toLowerCase() ===
+                  codeNorm),
+          ) || {
+            _id: fgId || `so-line-${idx}`,
+            itemCode: si.itemCode || "",
+            itemName: si.itemName || "Finished Good",
+            uom: si.uom || "Pcs",
+            size: si.size || "",
+            unitPrice: Number(si.unitPrice || 0),
+          };
+
+        const soQty = Number(si.quantity ?? si.qty ?? 0);
+        const alreadyInvoiced = getInvoicedQtyForSo(
+          so._id,
+          fgObj._id,
+          si.itemCode || fgObj.itemCode || "",
+        );
         const remainingQty = Math.max(0, soQty - alreadyInvoiced);
         if (remainingQty <= 0) return null;
+
+        const colId =
+          si.color?._id || si.color || fgObj.color?._id || fgObj.color || "";
+        const stockQty = getLiveStockQty(
+          fgObj._id,
+          colId || null,
+          invForm.warehouse || null,
+          si.itemCode || fgObj.itemCode || "",
+        );
 
         return {
           ...fgObj,
           maxQty: remainingQty,
-          presetColorId:
-            si.color?._id || si.color || fgObj.color?._id || fgObj.color || "",
+          stockQty,
+          presetColorId: colId,
           minUnitPrice: getSystemUnitPrice(fgObj),
         };
       })
@@ -708,6 +789,8 @@ const MaterialIssuing = () => {
     setEditingInvoiceId(null);
     setEditingInvoiceStatus("Draft");
     setEditingInvoiceNo("");
+    setInvSoSearchTerm("");
+    setIsInvSoDropdownOpen(false);
     setInvForm({
       invoiceDate: todayStr,
       salesOrder: "",
@@ -726,10 +809,15 @@ const MaterialIssuing = () => {
     }
     const soId = inv.salesOrder?._id || inv.salesOrder || "";
     const allowedItems = getAllowedItemsForInvoice(soId);
+    const soRef = inv.salesOrder?.orderRef || "";
 
     setEditingInvoiceId(inv._id);
     setEditingInvoiceStatus(inv.status || "Draft");
     setEditingInvoiceNo(inv.invoiceNo || "");
+    setInvSoSearchTerm(
+      soRef ? `${soRef} - ${inv.customerName || ""}` : "",
+    );
+    setIsInvSoDropdownOpen(false);
     setInvForm({
       invoiceDate:
         inv.invoiceDate && inv.invoiceDate >= todayStr
@@ -1842,22 +1930,97 @@ const MaterialIssuing = () => {
                   />
                 </div>
 
-                <div>
+                {/* Searchable Sales Order (Dropdown removed) */}
+                <div ref={invSoDropdownRef} className="relative">
                   <label className="block text-xs font-bold text-slate-500 mb-1">
                     Sales Order (Optional)
                   </label>
-                  <select
-                    value={invForm.salesOrder}
-                    onChange={(e) => handleInvoiceSoChange(e.target.value)}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
-                  >
-                    <option value="">-- Direct Sale --</option>
-                    {availableSalesOrders.map((so) => (
-                      <option key={so._id} value={so._id}>
-                        {so.orderRef} - {so.buyerName}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-2.5 text-slate-400 pointer-events-none"
+                    />
+                    <input
+                      type="text"
+                      value={invSoSearchTerm}
+                      onFocus={() => setIsInvSoDropdownOpen(true)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setInvSoSearchTerm(val);
+                        setIsInvSoDropdownOpen(true);
+                        if (!val.trim()) {
+                          handleInvoiceSoChange("");
+                        }
+                      }}
+                      placeholder="Search SO-00005 or buyer..."
+                      className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-emerald-800"
+                    />
+                    {invSoSearchTerm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvSoSearchTerm("");
+                          setIsInvSoDropdownOpen(false);
+                          handleInvoiceSoChange("");
+                        }}
+                        className="absolute right-2 top-2.5 text-slate-400 hover:text-slate-600 bg-transparent border-none cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {isInvSoDropdownOpen && (
+                    <div className="mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100 z-30">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvSoSearchTerm("");
+                          setIsInvSoDropdownOpen(false);
+                          handleInvoiceSoChange("");
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 text-slate-600 font-semibold bg-transparent border-none cursor-pointer"
+                      >
+                        -- Direct Sale --
+                      </button>
+                      {filteredInvoiceSalesOrders.length > 0 ? (
+                        filteredInvoiceSalesOrders.map((so) => {
+                          const sum = getInvoiceSoSummary(so);
+                          return (
+                            <button
+                              key={so._id}
+                              type="button"
+                              onClick={() => {
+                                setInvSoSearchTerm(
+                                  `${so.orderRef} - ${so.buyerName || ""}`,
+                                );
+                                setIsInvSoDropdownOpen(false);
+                                handleInvoiceSoChange(so._id);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-800">
+                                  {so.orderRef} - {so.buyerName || "Customer"}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  Order: {sum.orderQty} · Invoiced:{" "}
+                                  {sum.invoicedQty}
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-semibold text-emerald-800">
+                                Bal: {sum.remainingQty}
+                              </span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3.5 py-3 text-xs text-slate-400 italic">
+                          No matching sales orders with remaining balance.
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1897,6 +2060,49 @@ const MaterialIssuing = () => {
                   </select>
                 </div>
               </div>
+
+              {/* SELECTED SO BALANCE & STOCK SUMMARY */}
+              {selectedInvoiceSo &&
+                (() => {
+                  const sum = getInvoiceSoSummary(selectedInvoiceSo);
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-emerald-800/70 block">
+                          SO Order Qty
+                        </span>
+                        <strong className="text-sm text-slate-900 tabular-nums">
+                          {sum.orderQty.toLocaleString()} pcs
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-emerald-800/70 block">
+                          Already Invoiced
+                        </span>
+                        <strong className="text-sm text-slate-700 tabular-nums">
+                          {sum.invoicedQty.toLocaleString()} pcs
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-emerald-800/70 block">
+                          Remaining to Issue
+                        </span>
+                        <strong className="text-sm text-emerald-900 tabular-nums">
+                          {sum.remainingQty.toLocaleString()} pcs
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-emerald-800/70 block">
+                          Live FG Stock{" "}
+                          {invForm.warehouse ? "(Selected WH)" : "(All WH)"}
+                        </span>
+                        <strong className="text-sm text-slate-900 tabular-nums">
+                          {sum.liveStockQty.toLocaleString()} pcs
+                        </strong>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs border-collapse">
@@ -1940,8 +2146,8 @@ const MaterialIssuing = () => {
                                   [{fg.itemCode || fg.code}]{" "}
                                   {fg.itemName || fg.name}
                                   {fg.maxQty !== null && fg.maxQty !== undefined
-                                    ? ` (Bal: ${fg.maxQty})`
-                                    : ""}
+                                    ? ` (Bal: ${fg.maxQty} · Stock: ${fg.stockQty ?? 0})`
+                                    : ` (Stock: ${fg.stockQty ?? 0})`}
                                 </option>
                               ))}
                             </select>
